@@ -1,0 +1,97 @@
+import { createClient } from "@supabase/supabase-js";
+import { criarDemo } from "./demo/supabase";
+
+// Todas as regras ficam nas funções do banco (supabase/migrations).
+// O app Android deve chamar estas mesmas funções.
+
+export type Servico = { id: string; grupo: string; nome: string; preco: number; minutos: number; partes: string[] | null };
+export type ServicoPainel = Servico & { ativo: boolean };
+export type Produto = { id: number; nome: string; preco: number };
+export type ProdutoPainel = Produto & { ativo: boolean };
+export type Profissional = { id: string; nome: string };
+export type Expediente = { dia: number; abre: string | null; fecha: string | null };
+export type Dados = { servicos: Servico[]; produtos: Produto[]; profissionais: Profissional[]; expediente: Expediente[] };
+export type Status = "confirmado" | "concluido" | "faltou" | "cancelado";
+export type Agendamento = {
+  codigo: string; nome: string; profissional: string; inicio: string; fim: string;
+  total: number; status: Status; itens: { nome: string; preco: number }[];
+};
+export type Cliente = {
+  id: string; profissional_id: string; nome: string; telefone: string | null;
+  inicio: string; fim: string; total: number; status: Status; servicos: string;
+};
+export type Bloqueio = { id: string; profissional_id: string | null; inicio: string; fim: string; motivo: string };
+export type Dia = { agendamentos: Cliente[]; bloqueios: Bloqueio[] };
+
+const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+const chave = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
+export const supabase = import.meta.env.MODE === "demo" ? criarDemo() : url && chave ? createClient(url, chave) : null;
+
+async function chamar<T>(funcao: string, args: Record<string, unknown> = {}): Promise<T> {
+  if (!supabase) throw new Error("O site ainda não está ligado ao Supabase. Preencha o arquivo .env.local.");
+  const { data, error } = await supabase.rpc(funcao, args);
+  if (error) {
+    // P0001 e 42501 vêm das nossas funções, já escritos para quem está lendo.
+    if (error.code === "P0001" || error.message.startsWith("Acesso só")) throw new Error(error.message);
+    console.error(funcao, error);
+    throw new Error("Não deu para falar com a agenda. Confira a internet e tente de novo.");
+  }
+  return data as T;
+}
+
+// Código de 6 números por e-mail (Supabase Auth; o Resend entrega).
+function erroCodigo(e: { code?: string; status?: number }) {
+  if (e.code === "otp_expired") return new Error("Código errado ou vencido. Confira ou peça outro.");
+  if (e.code === "over_email_send_rate_limit" || e.code === "over_request_rate_limit" || e.status === 429)
+    return new Error("Muitos pedidos seguidos. Espere um pouco e tente de novo.");
+  if (e.code === "email_address_invalid" || e.code === "validation_failed") return new Error("Confira o e-mail.");
+  console.error("codigo", e);
+  return new Error("Não deu para validar o e-mail agora. Tente de novo ou chame a barbearia no WhatsApp.");
+}
+export const emailValido = (e: string) => /^\S+@\S+\.\S{2,}$/.test(e.trim());
+export const conta = {
+  email: async () => (await supabase?.auth.getSession())?.data.session?.user.email ?? null,
+  enviarCodigo: async (email: string) => {
+    if (!supabase) throw new Error("O site ainda não está ligado ao Supabase.");
+    const { error } = await supabase.auth.signInWithOtp({ email: email.trim() });
+    if (error) throw erroCodigo(error);
+  },
+  validar: async (email: string, codigo: string) => {
+    const { error } = await supabase!.auth.verifyOtp({ email: email.trim(), token: codigo, type: "email" });
+    if (error) throw erroCodigo(error);
+  },
+  sair: async () => { await supabase?.auth.signOut({ scope: "local" }); },
+};
+
+export const api = {
+  dados: () => chamar<Dados>("site_dados"),
+  livres: (dia: string, servicos: string[], profissional: string | null) =>
+    chamar<{ inicio: string }[]>("horarios_livres", { p_dia: dia, p_servicos: servicos, p_profissional: profissional })
+      .then(l => l.map(x => x.inicio)),
+  agendar: (p: { servicos: string[]; inicio: string; nome: string; telefone: string; profissional: string | null }) =>
+    chamar<Agendamento>("agendar", {
+      p_servicos: p.servicos, p_inicio: p.inicio, p_nome: p.nome, p_telefone: p.telefone, p_profissional: p.profissional,
+    }),
+  ver: (codigo: string) => chamar<Agendamento | null>("ver_agendamento", { p_codigo: codigo }),
+  meus: () => chamar<Agendamento[]>("meus_horarios"),
+  cancelar: (codigo: string) => chamar<Agendamento>("cancelar_agendamento", { p_codigo: codigo }),
+
+  ehEquipe: () => chamar<boolean>("eh_equipe"),
+  dia: (dia: string) => chamar<Dia>("painel_dia", { p_dia: dia }),
+  status: (id: string, status: Status) => chamar<void>("painel_status", { p_id: id, p_status: status }),
+  bloquear: (dia: string, de: string | null, ate: string | null, profissional: string | null, motivo: string) =>
+    chamar<number>("painel_bloquear", { p_dia: dia, p_de: de, p_ate: ate, p_profissional: profissional, p_motivo: motivo }),
+  desbloquear: (id: string) => chamar<void>("painel_desbloquear", { p_id: id }),
+  servicos: () => chamar<ServicoPainel[]>("painel_servicos"),
+  salvarServico: (s: ServicoPainel) =>
+    chamar<void>("painel_salvar_servico", { p_id: s.id, p_preco: s.preco, p_minutos: s.minutos, p_ativo: s.ativo }),
+  criarServico: (s: { grupo: string; nome: string; preco: number; minutos: number }) =>
+    chamar<ServicoPainel>("painel_criar_servico", { p_grupo: s.grupo, p_nome: s.nome, p_preco: s.preco, p_minutos: s.minutos }),
+  removerServico: (id: string) => chamar<void>("painel_remover_servico", { p_id: id }),
+  produtos: () => chamar<ProdutoPainel[]>("painel_produtos"),
+  criarProduto: (p: { nome: string; preco: number }) => chamar<ProdutoPainel>("painel_criar_produto", { p_nome: p.nome, p_preco: p.preco }),
+  salvarProduto: (p: ProdutoPainel) => chamar<void>("painel_salvar_produto", { p_id: p.id, p_preco: p.preco, p_ativo: p.ativo }),
+  removerProduto: (id: number) => chamar<void>("painel_remover_produto", { p_id: id }),
+  salvarExpediente: (e: Expediente) =>
+    chamar<void>("painel_salvar_expediente", { p_dia: e.dia, p_abre: e.abre, p_fecha: e.fecha }),
+};

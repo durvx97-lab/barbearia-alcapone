@@ -1,0 +1,174 @@
+import { before, test } from "node:test";
+import assert from "node:assert/strict";
+import { chamar, criarBanco, criarCliente, EQUIPE } from "./banco.mjs";
+
+let db, eduardo, felipinho;
+
+// Próxima data (AAAA-MM-DD) com o dia da semana pedido, a pelo menos "semanas" semanas.
+const proximo = (diaSemana, semanas) => {
+  const d = new Date(new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }) + "T12:00:00Z");
+  d.setUTCDate(d.getUTCDate() + 7 * semanas + ((diaSemana - d.getUTCDay() + 7) % 7));
+  return d.toISOString().slice(0, 10);
+};
+const as = (dia, hora) => `${dia}T${hora}:00-03:00`;
+const livres = async (dia, servicos, prof) =>
+  (await chamar(db, "horarios_livres", { p_dia: dia, p_servicos: servicos, ...(prof && { p_profissional: prof }) }))
+    .map(l => l.inicio.toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }));
+// Sem uid, marca como um cliente validado, um por telefone. uid null = visitante sem validar.
+const marcar = async (servicos, inicio, tel, prof, uid) => chamar(db, "agendar",
+  { p_servicos: servicos, p_inicio: inicio, p_nome: "Cliente", p_telefone: tel, ...(prof && { p_profissional: prof }) },
+  uid === undefined ? await criarCliente(db, `${tel.replace(/\D/g, "").slice(-11)}@teste.local`) : uid);
+
+before(async () => {
+  db = await criarBanco();
+  [eduardo, felipinho] = (await chamar(db, "site_dados")).profissionais.map(p => p.id);
+});
+
+test("respeita o expediente e a duração", async () => {
+  const seg = await livres(proximo(1, 1), ["corte"]);
+  assert.equal(seg[0], "13:00");
+  assert.equal(seg.at(-1), "19:00"); // 45 min não cabem às 19:30
+  assert.deepEqual(await livres(proximo(0, 1), ["corte"]), []);
+  assert.deepEqual(await livres(proximo(2, 1), []), []);
+  assert.deepEqual(await livres(proximo(2, 20), ["corte"]), []); // longe demais
+});
+
+test("corte + barba vira combo; extras somam", async () => {
+  const dia = proximo(2, 1);
+  const a = await marcar(["corte", "barba", "pezinho"], as(dia, "09:00"), "(14) 90000-0001", eduardo);
+  assert.equal(a.total, 7500);
+  assert.deepEqual(a.itens.map(i => i.nome), ["Cabelo + barba", "Pezinho"]);
+  const b = await marcar(["barba", "sobrancelha"], as(dia, "14:00"), "14900000001", eduardo);
+  assert.equal(b.total, 3500);
+});
+
+test("mesmo horário: cabe um por profissional", async () => {
+  const dia = proximo(3, 1), h = as(dia, "10:00");
+  const a = await marcar(["corte"], h, "14900000002");
+  const b = await marcar(["corte"], h, "14900000003");
+  assert.notEqual(a.profissional, b.profissional);
+  await assert.rejects(marcar(["corte"], h, "14900000004"), /não está mais livre/);
+  const l = await livres(dia, ["corte"]);
+  assert.ok(!l.includes("10:00") && !l.includes("10:30") && !l.includes("09:30") && l.includes("11:00"));
+  await chamar(db, "cancelar_agendamento", { p_codigo: a.codigo });
+  assert.ok((await livres(dia, ["corte"])).includes("10:00"));
+  await assert.rejects(chamar(db, "cancelar_agendamento", { p_codigo: a.codigo }), /não pode mais/);
+});
+
+test("o próprio banco barra sobreposição", async () => {
+  const insere = (de, ate) => db.query(
+    `insert into public.agendamentos (profissional_id, nome, inicio, fim, total) values ($1, 'x', $2, $3, 0)`,
+    [eduardo, de, ate]);
+  const dia = proximo(5, 2);
+  await insere(as(dia, "10:00"), as(dia, "11:00"));
+  await insere(as(dia, "11:00"), as(dia, "11:30"));
+  await assert.rejects(insere(as(dia, "10:45"), as(dia, "11:15")), /sem_sobreposicao/);
+});
+
+test("recusa dados errados e excesso por telefone", async () => {
+  const dia = proximo(4, 2);
+  await assert.rejects(marcar(["corte"], as(dia, "10:00"), "999"), /telefone com DDD/);
+  await assert.rejects(marcar(["inventado"], as(dia, "10:00"), "14900000005"), /pelo menos um serviço/);
+  await assert.rejects(marcar(["corte"], as(dia, "10:10"), "14900000005"), /não está mais livre/);
+  await assert.rejects(marcar(["corte"], "2020-01-07T10:00:00-03:00", "14900000005"), /não está mais livre/);
+  for (const h of ["10:00", "11:00", "12:00"]) await marcar(["corte"], as(dia, h), "14900000006");
+  await assert.rejects(marcar(["corte"], as(dia, "13:00"), "+55 14 90000-0006"), /já tem 3 horários/);
+});
+
+test("só marca quem validou o e-mail; cada um vê só os seus", async () => {
+  const dia = proximo(4, 3), h = as(dia, "10:00");
+  await assert.rejects(marcar(["corte"], h, "14900000010", null, null), /permission denied/);
+  const pendente = "00000000-0000-4000-8000-000000000008";
+  await db.query("insert into auth.users values ($1, 'pendente@teste.local', null)", [pendente]);
+  await assert.rejects(marcar(["corte"], h, "14900000010", null, pendente), /Confirme seu e-mail/);
+  await assert.rejects(marcar(["corte"], h, "14900000010", null, "00000000-0000-4000-8000-000000000007"), /Confirme seu e-mail/);
+
+  const ana = await criarCliente(db, "ana@teste.local"), bia = await criarCliente(db, "bia@teste.local");
+  const a = await marcar(["corte"], h, "14900000011", eduardo, ana);
+  await marcar(["corte"], as(dia, "12:00"), "14900000012", eduardo, ana);
+  assert.deepEqual((await chamar(db, "meus_horarios", {}, ana)).map(x => x.codigo).at(-1), a.codigo);
+  assert.equal((await chamar(db, "meus_horarios", {}, ana)).length, 2);
+  assert.deepEqual(await chamar(db, "meus_horarios", {}, bia), []);
+  await assert.rejects(chamar(db, "meus_horarios"), /permission denied/);
+
+  // O limite vale por cliente, mesmo trocando o telefone.
+  await marcar(["corte"], as(dia, "14:00"), "14900000013", eduardo, ana);
+  await assert.rejects(marcar(["corte"], as(dia, "16:00"), "14900000014", eduardo, ana), /já tem 3 horários/);
+
+  // A equipe marca sem e-mail e sem telefone.
+  await marcar(["corte"], as(dia, "16:00"), "", eduardo, EQUIPE);
+  assert.deepEqual(await chamar(db, "meus_horarios", {}, EQUIPE), []);
+});
+
+test("folga tira os horários", async () => {
+  const dia = proximo(6, 2);
+  const marcado = await marcar(["corte"], as(dia, "09:00"), "14900000007", eduardo);
+  assert.ok(marcado.codigo);
+  assert.equal(await chamar(db, "painel_bloquear", { p_dia: dia, p_profissional: eduardo }, EQUIPE), 1);
+  assert.deepEqual(await livres(dia, ["corte"], eduardo), []);
+  assert.ok((await livres(dia, ["corte"], felipinho)).length > 0);
+  await chamar(db, "painel_bloquear", { p_dia: dia, p_de: "12:00", p_ate: "13:00" }, EQUIPE);
+  assert.ok(!(await livres(dia, ["corte"])).includes("12:00"));
+  const { bloqueios, agendamentos } = await chamar(db, "painel_dia", { p_dia: dia }, EQUIPE);
+  assert.equal(bloqueios.length, 2);
+  assert.equal(agendamentos[0].telefone, "14900000007");
+});
+
+test("visitante e conta comum não entram no painel nem nas tabelas", async () => {
+  const dia = proximo(2, 1), estranho = "00000000-0000-4000-8000-000000000009";
+  await assert.rejects(chamar(db, "painel_dia", { p_dia: dia }), /permission denied/);
+  await assert.rejects(chamar(db, "painel_dia", { p_dia: dia }, estranho), /só para a equipe/);
+  await assert.rejects(chamar(db, "painel_salvar_servico", { p_id: "corte", p_preco: 1, p_minutos: 5, p_ativo: true }, estranho), /só para a equipe/);
+  await assert.rejects(chamar(db, "_livres", { p_dia: dia, p_minutos: 5, p_profissional: null }), /permission denied/);
+  for (const papel of ["anon", "authenticated"])
+    for (const t of ["agendamentos", "servicos", "equipe"])
+      await assert.rejects(db.transaction(async tx => {
+        await tx.exec(`set local role ${papel}`);
+        await tx.query(`select * from public.${t}`);
+      }), /permission denied/);
+});
+
+test("painel adiciona e remove serviços e produtos", async () => {
+  const eq = (f, a) => chamar(db, f, a, EQUIPE), dia = proximo(3, 3);
+  const novo = await eq("painel_criar_servico", { p_grupo: "Cabelo e barba", p_nome: " Luzes ", p_preco: 8000, p_minutos: 60 });
+  assert.equal(novo.nome, "Luzes");
+  assert.ok((await chamar(db, "site_dados")).servicos.some(s => s.id === novo.id));
+  const a = await marcar([novo.id], as(dia, "09:00"), "14900000020");
+  assert.equal(a.total, 8000);
+  await assert.rejects(eq("painel_criar_servico", { p_grupo: "Cabelo e barba", p_nome: "luzes", p_preco: 1, p_minutos: 30 }), /Já existe/);
+  await assert.rejects(eq("painel_criar_servico", { p_grupo: "Cabelo e barba", p_nome: "Curto", p_preco: 1, p_minutos: 1 }), /5 a 480/);
+
+  // Remover não mexe em quem já marcou, e serviço de combo não sai sozinho.
+  await eq("painel_remover_servico", { p_id: novo.id });
+  assert.deepEqual((await chamar(db, "ver_agendamento", { p_codigo: a.codigo })).itens, [{ nome: "Luzes", preco: 8000 }]);
+  await assert.rejects(marcar([novo.id], as(dia, "14:00"), "14900000021"), /pelo menos um serviço/);
+  await assert.rejects(eq("painel_remover_servico", { p_id: "sobrancelha" }), /Cabelo \+ barba \+ sobrancelha, Cabelo \+ sobrancelha/);
+
+  const cera = await eq("painel_criar_produto", { p_nome: "Cera", p_preco: 2500 });
+  await eq("painel_salvar_produto", { p_id: cera.id, p_preco: 2790, p_ativo: true });
+  const noSite = async () => (await chamar(db, "site_dados")).produtos.find(p => p.nome === "Cera");
+  assert.equal((await noSite()).preco, 2790);
+  await eq("painel_salvar_produto", { p_id: cera.id, p_preco: 2790, p_ativo: false });
+  assert.equal(await noSite(), undefined);
+  await eq("painel_remover_produto", { p_id: cera.id });
+  assert.ok(!(await eq("painel_produtos")).some(p => p.nome === "Cera"));
+
+  const estranho = "00000000-0000-4000-8000-000000000009";
+  for (const [f, args] of [["painel_produtos", {}], ["painel_remover_produto", { p_id: 1 }], ["painel_remover_servico", { p_id: "corte" }],
+    ["painel_criar_produto", { p_nome: "xx", p_preco: 1 }], ["painel_salvar_produto", { p_id: 1, p_preco: 1, p_ativo: true }],
+    ["painel_criar_servico", { p_grupo: "gg", p_nome: "xx", p_preco: 1, p_minutos: 30 }]]) {
+    await assert.rejects(chamar(db, f, args, estranho), /só para a equipe/);
+    await assert.rejects(chamar(db, f, args), /permission denied/);
+  }
+});
+
+test("painel muda preço e expediente; o passado não muda", async () => {
+  const dia = proximo(2, 3);
+  const a = await marcar(["bigode"], as(dia, "09:00"), "14900000008");
+  await chamar(db, "painel_salvar_servico", { p_id: "bigode", p_preco: 1200, p_minutos: 15, p_ativo: true }, EQUIPE);
+  assert.equal((await chamar(db, "ver_agendamento", { p_codigo: a.codigo })).total, 1000);
+  assert.equal((await marcar(["bigode"], as(dia, "10:00"), "14900000008")).total, 1200);
+  await chamar(db, "painel_salvar_expediente", { p_dia: 2, p_abre: "10:00", p_fecha: "12:00" }, EQUIPE);
+  assert.equal((await livres(proximo(2, 4), ["corte"]))[0], "10:00");
+  await assert.rejects(chamar(db, "painel_salvar_expediente", { p_dia: 2, p_abre: "10:00" }, EQUIPE), /Confira/);
+});
