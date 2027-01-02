@@ -37,6 +37,7 @@ export type Cliente = {
   id: string; profissional_id: string; nome: string; telefone: string | null;
   inicio: string; fim: string; total: number; status: Status; servicos: string;
   tanto_faz: boolean; atendido_por: string | null;
+  lembrete?: "enviando" | "enviado" | "falhou" | null; lembrete_erro?: string | null;
 };
 export type Esquecido = { id: string; profissional_id: string; tanto_faz: boolean; nome: string; inicio: string; total: number; servicos: string };
 export type Bloqueio = { id: string; profissional_id: string | null; inicio: string; fim: string; motivo: string };

@@ -96,3 +96,17 @@ As tabelas são fechadas. O app deve chamar as mesmas funções que o site, com 
   `painel_vendas`, `painel_registrar`, `painel_remover_venda`, `painel_balanco`, `painel_salvar_expediente`
 
 Os parâmetros estão em `src/api.ts`. Preços em centavos.
+
+## Lembrete no WhatsApp
+
+Horário marcado pelo cliente no site recebe um lembrete 1 hora antes, pela API oficial da Meta.
+O banco confere de minuto em minuto (`_lembrar`). Quem marca com menos de 1 hora não recebe.
+
+1. Em developers.facebook.com, crie um app de WhatsApp e anote o "Phone number ID" e o token.
+2. No WhatsApp Manager, crie o modelo `lembrete_horario` (Utilidade, Português do Brasil) com três variáveis:
+   `Olá, {{1}}! Lembrete da Barbearia Alcapone: seu horário é hoje às {{2}}, com {{3}}. Se não puder vir, avise a barbearia.`
+3. No Supabase, em Integrations > Vault, crie os segredos `whatsapp_token`, `whatsapp_numero_id` e
+   `whatsapp_para` (um telefone com DDD para testar, ou `todos` para valer).
+4. Teste: `npx supabase db query --remote "select public._testar_lembrete()"`
+
+Para desligar, apague `whatsapp_para`. O painel mostra em cada horário se o lembrete saiu.

@@ -416,6 +416,84 @@ test("ninguém conclui sem dizer quem atendeu", async () => {
   await eq("painel_status", { p_id: livre.id, p_status: "cancelado" });
 });
 
+test("lembrete no WhatsApp sai uma vez, 1 hora antes, só para quem marcou pelo site", async () => {
+  // Cofre e envio de mentira, com os mesmos nomes do Supabase.
+  await db.exec(`create schema vault; create table vault.decrypted_secrets (name text primary key, decrypted_secret text);
+    create schema net; create table net.enviados (id bigint generated always as identity primary key, url text, headers jsonb, body jsonb);
+    create table net._http_response (id bigint, status_code int, content text, error_msg text);
+    create function net.http_post(url text, body jsonb default '{}', params jsonb default '{}', headers jsonb default '{}', timeout_milliseconds int default 5000)
+      returns bigint language sql as 'insert into net.enviados (url, headers, body) values (url, headers, body) returning id';`);
+  const segredo = (n, v) => db.query("insert into vault.decrypted_secrets values ($1, $2) on conflict (name) do update set decrypted_secret = $2", [n, v]);
+  const enviados = async () => (await db.query("select * from net.enviados order by id")).rows;
+  const rodar = async () => { await db.query("select public._lembrar()"); return enviados(); };
+  const TEL = "14900000001";
+  // minutos até o horário; criado há quantas horas
+  const novo = async (min, { tel = TEL, site = true, status = "confirmado", horas = 5, quem = eduardo, nome = "Zé  da Silva" } = {}) =>
+    (await db.query(`insert into public.agendamentos (profissional_id, nome, telefone, inicio, fim, total, status, pelo_site, criado_em)
+      values ($1, $2, $3, now() + make_interval(mins => $4), now() + make_interval(mins => $4 + 5), 1, $5, $6, now() - make_interval(hours => $7)) returning id, inicio`,
+      [quem, nome, tel, min, status, site, horas])).rows[0];
+  const estado = async id => (await db.query("select estado, tentativas, erro from public.lembretes where agendamento_id = $1", [id])).rows[0];
+  const responder = (pedido, codigo, texto = "{}") => db.query("insert into net._http_response values ($1, $2, $3, null)", [pedido, codigo, texto]);
+  await db.query("update public.agendamentos set status = 'cancelado' where inicio between now() - interval '1 day' and now() + interval '1 day'");
+
+  const certo = await novo(50), outroTel = await novo(40, { tel: "14900000002" });
+  await novo(70);                                    // ainda falta mais de 1 hora
+  await novo(30, { site: false });                   // marcado pela equipe
+  await novo(20, { horas: 0 });                      // marcou em cima da hora
+  await novo(35, { status: "cancelado" });
+  await novo(-20);                                   // já passou
+  assert.equal((await rodar()).length, 0);           // sem chaves, nada sai
+  await segredo("whatsapp_token", "TOKEN"); await segredo("whatsapp_numero_id", "123");
+  assert.equal((await rodar()).length, 0);           // sem dizer para quem, também não
+  await segredo("whatsapp_para", "(14) 90000-0001"); // teste: só este telefone
+  const [um, ...resto] = await rodar();
+  assert.equal(resto.length, 0);
+  assert.equal(um.url, "https://graph.facebook.com/v27.0/123/messages");
+  assert.equal(um.headers.Authorization, "Bearer TOKEN");
+  const hora = certo.inicio.toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
+  assert.deepEqual([um.body.to, um.body.template.name, um.body.template.language.code, um.body.template.components[0].parameters.map(p => p.text)],
+    ["55" + TEL, "lembrete_horario", "pt_BR", ["Zé", hora, "Eduardo"]]);
+  assert.equal((await rodar()).length, 1);           // não repete
+  assert.equal((await estado(certo.id)).estado, "enviando");
+  await responder(um.id, 200); await rodar();
+  assert.equal((await estado(certo.id)).estado, "enviado");
+
+  await segredo("whatsapp_para", "todos");
+  const dois = (await rodar()).at(-1);
+  assert.equal(dois.body.to, "5514900000002");
+  await responder(dois.id, 503, "fora do ar");       // tenta de novo, no máximo 3 vezes
+  const tres = (await rodar()).at(-1);
+  assert.deepEqual([tres.id, (await estado(outroTel.id)).tentativas], [dois.id + 1, 2]);
+  await responder(tres.id, 500); const quatro = (await rodar()).at(-1);
+  await responder(quatro.id, 500);
+  assert.equal((await rodar()).length, 4);
+  assert.deepEqual([(await estado(outroTel.id)).estado, (await estado(outroTel.id)).tentativas], ["falhou", 3]);
+
+  const recusado = await novo(55, { quem: felipinho }); // erro que não adianta repetir
+  await responder((await rodar()).at(-1).id, 400, "modelo não existe");
+  assert.equal((await rodar()).length, 5);
+  assert.match((await estado(recusado.id)).erro, /^400: modelo/);
+  const mudo = await novo(45, { quem: felipinho });     // sem resposta: pode ter chegado, não repete
+  await rodar(); await db.query("update public.lembretes set quando = now() - interval '6 minutes' where agendamento_id = $1", [mudo.id]);
+  assert.equal((await rodar()).length, 6);
+  assert.equal((await estado(mudo.id)).estado, "falhou");
+
+  await assert.rejects(db.query("select public._testar_lembrete()"), /telefone com DDD/); // teste nunca vai para todos
+  await segredo("whatsapp_para", TEL); await db.query("select public._testar_lembrete()");
+  assert.equal((await enviados()).at(-1).body.to, "55" + TEL);
+
+  // site x equipe, e o painel vê o estado
+  const dia = proximo(5, 5);
+  await marcar(["corte"], as(dia, "10:00"), "(14) 97777-0011", eduardo);
+  await marcar(["corte"], as(dia, "14:00"), "(14) 97777-0012", eduardo, EQUIPE);
+  const { rows } = await db.query("select pelo_site from public.agendamentos where telefone in ('14977770011', '14977770012') order by inicio");
+  assert.deepEqual(rows.map(l => l.pelo_site), [true, false]);
+  const noDia = (await chamar(db, "painel_dia", { p_dia: new Date(certo.inicio).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }) }, EQUIPE)).agendamentos;
+  assert.equal(noDia.find(a => a.id === certo.id).lembrete, "enviado");
+  for (const uid of [null, EQUIPE]) for (const f of ["_lembrar", "_testar_lembrete"]) await assert.rejects(chamar(db, f, {}, uid), /permission denied/);
+  await db.query("update public.agendamentos set status = 'cancelado' where telefone like '149000000%' or telefone like '1497777001%'");
+});
+
 test("painel muda preço e expediente; o passado não muda", async () => {
   const dia = proximo(2, 3);
   const a = await marcar(["bigode"], as(dia, "09:00"), "14900000008");

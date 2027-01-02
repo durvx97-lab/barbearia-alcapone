@@ -309,6 +309,8 @@ function Atendimento({ a, dados, desfaz, concluir, mudar }: {
         <div className="flex flex-wrap items-center gap-2 text-sm"><span className="tabular-nums">{reais(a.total)}</span>
           {!marcado && <Badge variant={a.status === "faltou" ? "destructive" : "secondary"}>{ROTULO[a.status]}</Badge>}
           {marcado && a.tanto_faz && <Badge variant="outline">Cliente não escolheu</Badge>}
+          {a.lembrete === "enviado" && <Badge variant="outline">Lembrete enviado</Badge>}
+          {marcado && a.lembrete === "falhou" && <Badge variant="destructive" title={a.lembrete_erro ?? undefined}>Lembrete não saiu</Badge>}
           {a.atendido_por && a.atendido_por !== a.profissional_id && <span className="text-muted-foreground">Atendido por {nomeDe(a.atendido_por)}</span>}</div>
       </div>
       {marcado && <Button variant="outline" className="size-10" aria-label={`Concluir ${a.nome}`} title="Concluir" onClick={() => setPergunta(true)}><CheckIcon /></Button>}

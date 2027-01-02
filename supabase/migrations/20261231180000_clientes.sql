@@ -68,8 +68,8 @@ begin
                 and (a.inicio at time zone 'America/Sao_Paulo')::date = v_dia), p.ordem
   loop
     begin
-      insert into public.agendamentos (profissional_id, tanto_faz, cliente_id, nome, telefone, inicio, fim, total)
-      values (v_prof, p_profissional is null, v_cliente, v_nome, nullif(v_tel, ''), p_inicio, p_inicio + make_interval(mins => v_min), v_total)
+      insert into public.agendamentos (profissional_id, tanto_faz, pelo_site, cliente_id, nome, telefone, inicio, fim, total)
+      values (v_prof, p_profissional is null, not v_equipe, v_cliente, v_nome, nullif(v_tel, ''), p_inicio, p_inicio + make_interval(mins => v_min), v_total)
       returning id, codigo into v_id, v_codigo;
 
       insert into public.agendamento_itens (agendamento_id, servico_id, nome, preco, minutos)

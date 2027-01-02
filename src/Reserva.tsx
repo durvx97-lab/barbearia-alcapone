@@ -263,6 +263,7 @@ export function Reserva({ dados, equipe, pronto }: Props) {
               <Field>
                 <FieldLabel htmlFor="telefone">{equipe ? "Telefone (opcional)" : "Seu WhatsApp com DDD"}</FieldLabel>
                 <Input id="telefone" className="h-11" type="tel" autoComplete={equipe ? "off" : "tel-national"} maxLength={20} value={telefone} onChange={e => setTelefone(e.target.value)} />
+                {!equipe && <FieldDescription>Ao marcar, você aceita receber um lembrete do horário no WhatsApp, 1 hora antes.</FieldDescription>}
                 {!equipe && <FieldDescription>Usamos só para falar sobre este horário.</FieldDescription>}
               </Field>
               {!equipe && (logado

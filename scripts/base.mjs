@@ -57,6 +57,7 @@ export async function exemplos(db, fotos) {
         select $1, $2, $3, ($4::date + $5::time) at time zone 'America/Sao_Paulo', ($4::date + $5::time) at time zone 'America/Sao_Paulo' + make_interval(mins => s.minutos), s.preco from s returning id)
       insert into public.agendamento_itens (agendamento_id, servico_id, nome, preco, minutos) select a.id, s.id, s.nome, s.preco, s.minutos from a, s`,
       [prof, tanto, nome, ultimo, hora, servico]);
+  await db.query("insert into public.lembretes (agendamento_id, pedido, estado) select id, 0, 'enviado' from public.agendamentos where nome in ('Pedro Ramos', 'André Dias')");
   const sortear = (lista, peso) => {
     let r = sorte() * lista.reduce((s, x) => s + peso(x), 0);
     return lista.find(x => (r -= peso(x)) < 0) ?? lista[0];
