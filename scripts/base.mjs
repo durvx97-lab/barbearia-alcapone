@@ -39,21 +39,23 @@ export async function exemplos(db, fotos) {
     select to_char(h - i, 'YYYY-MM-DD') as dia, i, to_char(e.abre, 'HH24:MI') as abre
     from (select (now() at time zone 'America/Sao_Paulo')::date as h) x, generate_series(1, 75) i
     join public.expediente e on e.abre is not null where e.dia = extract(dow from h - i) order by i desc`);
+  const { rows: [um, dois] } = await db.query("select id from public.profissionais order by ordem");
   const sortear = (lista, peso) => {
     let r = sorte() * lista.reduce((s, x) => s + peso(x), 0);
     return lista.find(x => (r -= peso(x)) < 0) ?? lista[0];
   };
   const vendas = [];
   for (const { dia, i, abre } of dias) {
-    const anotar = (tipo, x, k) => vendas.push({ tipo, produto: x.produto, nome: x.nome, preco: x.preco, quando: new Date(Date.parse(`${dia}T${abre}:00-03:00`) + k * 50 * 6e4) });
+    const anotar = (tipo, x, k, quem) => vendas.push({ tipo, quem, produto: x.produto, nome: x.nome, preco: x.preco, quando: new Date(Date.parse(`${dia}T${abre}:00-03:00`) + k * 50 * 6e4) });
     const clientes = Math.round(5 + sorte() * 5 + (75 - i) / 25); // vem crescendo aos poucos
     for (let k = 0; k < clientes; k++) {
-      anotar("servico", sortear(servicos, s => pesos[s.id] ?? 0.25), k);
-      if (sorte() < 0.18) anotar("produto", sortear(produtos, p => [5, 3, 2, 2][produtos.indexOf(p)] ?? 1), k);
+      const quem = sorte() < 0.56 ? um.id : dois.id;
+      anotar("servico", sortear(servicos, s => pesos[s.id] ?? 0.25), k, quem);
+      if (sorte() < 0.18) anotar("produto", sortear(produtos, p => [5, 3, 2, 2][produtos.indexOf(p)] ?? 1), k, quem);
     }
   }
-  await db.query(`insert into public.vendas (tipo, produto_id, nome, quantidade, preco, quando)
-    select tipo, produto, nome, 1, preco, quando from jsonb_to_recordset($1::jsonb) as v(tipo text, produto bigint, nome text, preco int, quando timestamptz)`, [JSON.stringify(vendas)]);
+  await db.query(`insert into public.vendas (tipo, produto_id, nome, quantidade, preco, quando, profissional_id)
+    select tipo, produto, nome, 1, preco, quando, quem from jsonb_to_recordset($1::jsonb) as v(tipo text, produto bigint, nome text, preco int, quando timestamptz, quem uuid)`, [JSON.stringify(vendas)]);
 }
 
 // Devolve o id da pessoa com esse e-mail já validado, criando se for a primeira vez.

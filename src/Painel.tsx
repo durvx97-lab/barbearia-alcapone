@@ -151,6 +151,7 @@ function Dentro({ email, sair }: { email: string; sair: () => void }) {
   const [tela, setTela] = useState<Tela>("agenda");
   const [dados, setDados] = useState<Dados | null>(null);
   const [dia, setDia] = useState(hoje());
+  const [prof, setProf] = useState("todos"); // filtro de Vendas e Balanço
   const [diaVendas, setDiaVendas] = useState(hoje());
   const [erro, setErro] = useState("");
 
@@ -171,8 +172,8 @@ function Dentro({ email, sair }: { email: string; sair: () => void }) {
           : tela === "marcar" ? <Reserva equipe dados={dados} pronto={a => {
               toast.success(`${a.nome} marcado com ${a.profissional}.`); setDia(diaDe(a.inicio)); setTela("agenda");
             }} />
-          : tela === "vendas" ? <Vendas dia={diaVendas} setDia={setDiaVendas} />
-          : tela === "balanco" ? <Balanco verDia={d => { setDiaVendas(d); setTela("vendas"); }} />
+          : tela === "vendas" ? <Vendas dados={dados} prof={prof} setProf={setProf} dia={diaVendas} setDia={setDiaVendas} />
+          : tela === "balanco" ? <Balanco dados={dados} prof={prof} setProf={setProf} verDia={d => { setDiaVendas(d); setTela("vendas"); }} />
           : tela === "estoque" ? <Estoque />
           : <Ajustes dados={dados} salvo={carregar} />}
         </div>

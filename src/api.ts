@@ -17,10 +17,11 @@ export type EstoqueDados = {
 };
 export type TipoVenda = "servico" | "produto";
 // id nulo = veio de um horário concluído na agenda
-export type Registro = { id: number | null; tipo: TipoVenda; nome: string; cliente: string | null; quantidade: number; total: number; quando: string };
-export type VendasDia = { registros: Registro[]; pendentes: { id: string; nome: string; inicio: string; total: number; servicos: string }[] };
-export type ItemBalanco = { tipo: TipoVenda; nome: string; quantidade: number; total: number };
-export type Balanco = { itens: ItemBalanco[]; dias: { dia: string; servicos: number; produtos: number }[]; pendentes: number };
+export type Registro = { id: number | null; profissional_id: string | null; tipo: TipoVenda; nome: string; cliente: string | null; quantidade: number; total: number; quando: string };
+export type VendasDia = { registros: Registro[]; pendentes: { id: string; profissional_id: string; nome: string; inicio: string; total: number; servicos: string }[] };
+export type LinhaBalanco = { dia: string; profissional_id: string | null; tipo: TipoVenda; nome: string; quantidade: number; total: number };
+// pendentes: o profissional de cada horário que passou sem ser concluído
+export type Balanco = { linhas: LinhaBalanco[]; pendentes: string[] };
 export type Profissional = { id: string; nome: string };
 export type Expediente = { dia: number; abre: string | null; fecha: string | null };
 export type Dados = { servicos: Servico[]; produtos: Produto[]; profissionais: Profissional[]; expediente: Expediente[] };
@@ -111,8 +112,8 @@ export const api = {
   moverEstoque: (id: number, tipo: TipoEstoque, quantidade: number | null) =>
     chamar<number | null>("painel_mover_estoque", { p_id: id, p_tipo: tipo, p_quantidade: quantidade }),
   vendas: (dia: string) => chamar<VendasDia>("painel_vendas", { p_dia: dia }),
-  registrar: (tipo: TipoVenda, item: string, quantidade: number, dia: string) =>
-    chamar<void>("painel_registrar", { p_tipo: tipo, p_item: item, p_quantidade: quantidade, p_dia: dia }),
+  registrar: (tipo: TipoVenda, item: string, quantidade: number, dia: string, profissional: string | null) =>
+    chamar<void>("painel_registrar", { p_tipo: tipo, p_item: item, p_quantidade: quantidade, p_dia: dia, p_profissional: profissional }),
   removerVenda: (id: number) => chamar<void>("painel_remover_venda", { p_id: id }),
   balanco: (de: string, ate: string) => chamar<Balanco>("painel_balanco", { p_de: de, p_ate: ate }),
   salvarExpediente: (e: Expediente) =>

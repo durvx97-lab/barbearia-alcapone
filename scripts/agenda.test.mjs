@@ -211,8 +211,17 @@ test("registro do dia e balanço fecham a conta", async () => {
   const hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
   const dias = n => new Date(Date.parse(hoje) + n * 864e5).toISOString().slice(0, 10);
   const dia = dias(-10), outro = dias(-9);
-  const registrar = (tipo, item, q, d = dia) => eq("painel_registrar", { p_tipo: tipo, p_item: item, p_quantidade: q, p_dia: d });
-  const balanco = (de, ate) => eq("painel_balanco", { p_de: de, p_ate: ate });
+  const registrar = (tipo, item, q, d = dia, quem = eduardo) => eq("painel_registrar", { p_tipo: tipo, p_item: item, p_quantidade: q, p_dia: d, p_profissional: quem });
+  const balanco = async (de, ate, quem) => {
+    const b = await eq("painel_balanco", { p_de: de, p_ate: ate });
+    const itens = new Map(), dias = new Map();
+    for (const l of b.linhas.filter(l => quem === undefined || l.profissional_id === quem)) {
+      const i = itens.get(l.nome) ?? { tipo: l.tipo, nome: l.nome, quantidade: 0, total: 0 }, d = dias.get(l.dia) ?? { dia: l.dia, servicos: 0, produtos: 0 };
+      i.quantidade += l.quantidade; i.total += l.total; d[l.tipo + "s"] += l.total;
+      itens.set(l.nome, i); dias.set(l.dia, d);
+    }
+    return { itens: [...itens.values()].sort((a, b) => b.quantidade - a.quantidade), dias: [...dias.values()], pendentes: b.pendentes };
+  };
   const gel = await eq("painel_criar_produto", { p_nome: "Gel de teste", p_preco: 2000 });
   const item = String(gel.id), estoque = async () => (await eq("painel_estoque")).produtos.find(p => p.id === gel.id).estoque;
 
@@ -223,7 +232,7 @@ test("registro do dia e balanço fecham a conta", async () => {
   assert.equal(await estoque(), 2);
   await assert.rejects(registrar("produto", item, 3), /Só tem 2/);
   await registrar("servico", "corte", 2);
-  await registrar("servico", "barba", 1, outro);
+  await registrar("servico", "barba", 1, outro, felipinho);
   await eq("painel_salvar_produto", { p_id: gel.id, p_preco: 9900, p_ativo: true }); // preço novo não muda o passado
 
   const { servicos } = await chamar(db, "site_dados"), preco = id => servicos.find(s => s.id === id).preco;
@@ -233,6 +242,13 @@ test("registro do dia e balanço fecham a conta", async () => {
     ["servico", servicos.find(s => s.id === "barba").nome, 1, preco("barba")]]);
   assert.deepEqual(b.dias, [{ dia, servicos: 2 * preco("corte"), produtos: 10000 }, { dia: outro, servicos: preco("barba"), produtos: 0 }]);
   assert.equal((await balanco(outro, outro)).itens.length, 1);
+  const soma = async quem => (await balanco(dia, outro, quem)).itens.reduce((s, i) => s + i.total, 0);
+  assert.deepEqual([await soma(eduardo), await soma(felipinho), await soma(null)], [10000 + 2 * preco("corte"), preco("barba"), 0]);
+  await registrar("produto", item, 1, dias(-5), null); // produto pode ser da barbearia
+  assert.equal((await balanco(dias(-5), dias(-5), null)).itens[0].quantidade, 1);
+  await eq("painel_remover_venda", { p_id: (await eq("painel_vendas", { p_dia: dias(-5) })).registros[0].id });
+  await assert.rejects(registrar("servico", "corte", 1, dia, null), /quem fez/);
+  await assert.rejects(registrar("servico", "corte", 1, dia, EQUIPE), /profissional não existe/);
 
   const doDia = (await eq("painel_vendas", { p_dia: dia })).registros;
   assert.equal(doDia.length, 3);
@@ -250,13 +266,13 @@ test("registro do dia e balanço fecham a conta", async () => {
     values ($1, 'Zé', $2::timestamptz, $2::timestamptz + interval '1 hour', 4000) returning id)
     insert into public.agendamento_itens select id, 'corte', 'Corte antigo', 4000, 45 from a returning agendamento_id as id`, [eduardo, as(dias(-20), "23:30")]);
   const mudar = s => eq("painel_status", { p_id: id, p_status: s }), d20 = () => balanco(dias(-20), dias(-20));
-  assert.deepEqual([(await d20()).pendentes, (await d20()).itens.length], [1, 0]);
+  assert.deepEqual([(await d20()).pendentes, (await d20()).itens.length], [[eduardo], 0]);
   assert.equal((await eq("painel_vendas", { p_dia: dias(-20) })).pendentes[0].nome, "Zé");
   await mudar("concluido");
   assert.deepEqual((await d20()).itens, [{ tipo: "servico", nome: "Corte antigo", quantidade: 1, total: 4000 }]);
   assert.equal((await balanco(dias(-19), dias(-19))).itens.length, 0); // 23:30 não vira o dia
   await mudar("faltou");
-  assert.deepEqual([(await d20()).pendentes, (await d20()).itens.length], [0, 0]);
+  assert.deepEqual([(await d20()).pendentes, (await d20()).itens.length], [[], 0]);
 
   for (const q of [0, -1, null, 10000]) await assert.rejects(registrar("servico", "corte", q), /Confira a quantidade/);
   await assert.rejects(registrar("servico", "nada", 1), /não existe mais/);
