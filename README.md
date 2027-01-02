@@ -113,8 +113,8 @@ Para desligar, apague `whatsapp_para`. O painel mostra em cada horário se o lem
 
 ## Pix antecipado
 
-Opcional para o cliente: o horário fica marcado sem pagar. Em Ajustes > Pix, o dono liga a oferta e
-escolhe o desconto (0 a 50%). Cancelou, o valor aparece na Agenda para o gerente ou o dono devolver.
+Opcional para o cliente: o horário fica marcado sem pagar. Em Ajustes > Pix, o dono liga a oferta.
+O banco já aceita um desconto para quem paga antes (`pix_config.desconto`), mas ele fica em 0 e sem campo na tela. Cancelou, o valor aparece na Agenda para o gerente ou o dono devolver.
 
 Nos testes e na demonstração o pagamento é simulado (`pixSimulado`). Para receber de verdade ainda falta a
 Edge Function `pix`, que cria a cobrança no provedor e recebe o aviso de pagamento, chamando

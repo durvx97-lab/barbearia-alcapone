@@ -47,7 +47,7 @@ async function semear(db: PGlite) {
 worker({
   async init() {
     // Banco mudou (migração nova): o nome muda junto e a demonstração recomeça.
-    const db = await PGlite.create({ dataDir: `idb://alcapone-demo-b${Object.keys(migracoes).length}`, extensions: { btree_gist } });
+    const db = await PGlite.create({ dataDir: `idb://alcapone-demo-c${Object.keys(migracoes).length}`, extensions: { btree_gist } });
     const { rows } = await db.query<{ ok: boolean }>("select to_regclass('public.equipe') is not null as ok");
     if (!rows[0].ok) await db.transaction(async tx => {
       await preparar(tx, Object.keys(migracoes).sort().map(k => migracoes[k]));

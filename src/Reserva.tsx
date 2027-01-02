@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ptBR } from "react-day-picker/locale/pt-BR";
 import {
-  ArrowLeftIcon, CalendarIcon, CalendarXIcon, CheckIcon, ClockIcon, MailCheckIcon, ScissorsIcon, UserIcon, UsersIcon, type LucideIcon,
+  ArrowLeftIcon, CalendarIcon, CalendarXIcon, CheckIcon, ClockIcon, MailCheckIcon, QrCodeIcon, ScissorsIcon, StoreIcon, UserIcon, UsersIcon, type LucideIcon,
 } from "lucide-react";
 import { api, conta, emailValido, type Agendamento, type Dados, type Servico } from "./api";
 import { Codigo } from "./Codigo";
@@ -51,7 +51,7 @@ const TEXTOS = [
 ];
 const SERVICO = 0, PROFISSIONAL = 1, DATA = 2, HORARIO = 3, RESUMO = 4;
 
-type Props = { dados: Dados; equipe?: boolean; pronto: (a: Agendamento) => void };
+type Props = { dados: Dados; equipe?: boolean; pronto: (a: Agendamento, pix: boolean) => void };
 
 export function Reserva({ dados, equipe, pronto }: Props) {
   const aberto = (d: string) => dados.expediente.some(e => e.dia === semana(d) && e.abre);
@@ -69,11 +69,13 @@ export function Reserva({ dados, equipe, pronto }: Props) {
   const [logado, setLogado] = useState<string | null>(null); // e-mail já validado neste aparelho
   const [esperando, setEsperando] = useState(false);         // código enviado, falta digitar
   const [aviso, setAviso] = useState("");
+  const [pagar, setPagar] = useState("barbearia"); // ou "pix": abre o QR Code assim que marcar
   const [enviando, setEnviando] = useState(false);
   const topo = useRef<HTMLDivElement>(null);
 
   const itens = resolver(dados.servicos, escolha);
   const total = itens.reduce((t, s) => t + s.preco, 0);
+  const temPix = !equipe && !!dados.pix?.ativo && total > 0, pix = temPix && pagar === "pix";
   const minutos = itens.reduce((t, s) => t + s.minutos, 0);
   const grupos = [...new Set(dados.servicos.map(s => s.grupo))];
   const chave = escolha.join();
@@ -135,7 +137,7 @@ export function Reserva({ dados, equipe, pronto }: Props) {
     if (!equipe) setLogado(await conta.email());
     setEsperando(false); setEnviando(true);
     try {
-      pronto(await api.agendar({ servicos: escolha, inicio, nome, telefone, profissional: quem === "todos" ? null : quem! }));
+      pronto(await api.agendar({ servicos: escolha, inicio, nome, telefone, profissional: quem === "todos" ? null : quem! }), pix);
     } catch (x) {
       const m = (x as Error).message;
       if (m.startsWith("Confirme seu e-mail")) { await conta.sair(); setLogado(null); }
@@ -254,7 +256,14 @@ export function Reserva({ dados, equipe, pronto }: Props) {
               <div className="flex items-baseline justify-between font-semibold">
                 <span>Total</span><span className="text-2xl tabular-nums">{reais(total)}</span>
               </div>
-              {!equipe && dados.pix?.ativo && total > 0 && <p className="text-sm text-muted-foreground">Depois de marcar, você pode pagar pelo Pix{dados.pix.desconto > 0 && <> e ganhar <strong className="text-foreground">{dados.pix.desconto}% de desconto</strong></>}. É opcional.</p>}
+              {temPix && <div className="grid gap-2 pt-3">
+                <p id="como-pagar" className="font-medium">Como quer pagar?</p>
+                <ToggleGroup type="single" variant="outline" value={pagar} aria-labelledby="como-pagar" onValueChange={v => { if (v) setPagar(v); }} className="grid w-full grid-cols-2">
+                  <ToggleGroupItem value="barbearia" className={`h-12 ${ligado}`}><StoreIcon />Na barbearia</ToggleGroupItem>
+                  <ToggleGroupItem value="pix" className={`h-12 ${ligado}`}><QrCodeIcon />Pix agora</ToggleGroupItem>
+                </ToggleGroup>
+                <p className="text-sm text-muted-foreground" aria-live="polite">{pix ? "O QR Code aparece assim que o horário for marcado." : "Você paga no dia, depois do atendimento."}</p>
+              </div>}
             </div>
             {esperando ? <Codigo email={email} pronto={marcar} trocar={() => setEsperando(false)} /> : <FieldGroup className="gap-4">
               <Field>
@@ -293,7 +302,7 @@ export function Reserva({ dados, equipe, pronto }: Props) {
             <Button type="button" size="lg" disabled={!itens.length} onClick={() => ir(PROFISSIONAL)}>Continuar</Button>
           </>}
           {etapa === RESUMO && !esperando && <Button form="reserva" size="lg" className="flex-1" disabled={enviando}>
-            {enviando && <Spinner />}{equipe || logado ? enviando ? "Marcando…" : "Marcar horário" : enviando ? "Enviando código…" : "Receber código"}
+            {enviando && <Spinner />}{equipe || logado ? enviando ? "Marcando…" : pix ? "Marcar e pagar com Pix" : "Marcar horário" : enviando ? "Enviando código…" : "Receber código"}
           </Button>}
         </CardFooter>
       </Card>

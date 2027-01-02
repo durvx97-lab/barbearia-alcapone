@@ -49,7 +49,7 @@ export async function exemplos(db, fotos) {
     from (select (now() at time zone 'America/Sao_Paulo')::date as h) x, generate_series(1, 75) i
     join public.expediente e on e.abre is not null where e.dia = extract(dow from h - i) order by i desc`);
   const { rows: [um, dois] } = await db.query("select id from public.profissionais order by ordem");
-  await db.query("update public.pix_config set ativo = true, desconto = 10");
+  await db.query("update public.pix_config set ativo = true");
   // Dois clientes do último dia aberto que ninguém disse quem atendeu, para mostrar o aviso.
   const ultimo = dias.at(-1).dia;
   for (const [hora, prof, nome, tanto, servico] of [["15:00", um.id, "Pedro Ramos", true, "corte"], ["16:00", dois.id, "André Dias", false, "cb"]])

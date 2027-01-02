@@ -89,7 +89,7 @@ export function Site() {
         </section>
 
         <Secao id="agendar" titulo="Marque seu horário">
-          {dados ? <Reserva dados={dados} pronto={a => location.assign(rota(`horario/${a.codigo}`))} /> : espera}
+          {dados ? <Reserva dados={dados} pronto={(a, pix) => location.assign(rota(`horario/${a.codigo}`) + (pix ? "#pix" : ""))} /> : espera}
         </Secao>
 
         <Secao id="produtos" titulo="Pacote e produtos" texto="Reserve pelo WhatsApp e retire na barbearia.">

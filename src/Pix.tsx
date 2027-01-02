@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2Icon, CopyIcon, QrCodeIcon, Undo2Icon } from "lucide-react";
 import qrcode from "qrcode-generator";
 import { api, type Agendamento, type CobrancaPix, type Devolucao } from "./api";
@@ -45,6 +45,13 @@ export function Pix({ a, mudou }: { a: Agendamento; mudou: (a: Agendamento) => v
     setEnviando(false);
   }
   const gerar = () => fazer(async () => { setCobranca(await api.pix(a.codigo)); setVenceu(false); setCopiado(false); });
+  // Escolheu Pix ao marcar: o QR Code já abre.
+  const secao = useRef<HTMLElement>(null), abriu = useRef(false);
+  useEffect(() => {
+    if (location.hash !== "#pix" || !oferta || abriu.current) return;
+    abriu.current = true;
+    gerar().then(() => secao.current?.scrollIntoView({ block: "start" }));
+  });
   async function copiar() {
     try { await navigator.clipboard.writeText(cobranca!.copia); setCopiado(true); }
     catch { setErro("Não deu para copiar. Toque no código e copie."); }
@@ -61,7 +68,7 @@ export function Pix({ a, mudou }: { a: Agendamento; mudou: (a: Agendamento) => v
     </p>
   );
   return (
-    <section aria-label="Pagamento antecipado" className="grid grid-cols-1 gap-4 rounded-lg border p-4">
+    <section ref={secao} aria-label="Pagamento antecipado" className="scroll-mt-4 grid grid-cols-1 gap-4 rounded-lg border p-4">
       <div>
         <h2 className="font-semibold">{a.pix.desconto ? `Pague agora e ganhe ${a.pix.desconto}% de desconto` : "Quer deixar pago?"}</h2>
         <p className="text-lg tabular-nums">{valor < a.total && <s className="mr-2 text-base text-muted-foreground">{reais(a.total)}</s>}<strong>{reais(valor)}</strong> no Pix</p>
@@ -83,13 +90,13 @@ export function Pix({ a, mudou }: { a: Agendamento; mudou: (a: Agendamento) => v
 }
 
 // Para o dono ver como fica. O código é fictício e não leva a lugar nenhum.
-export function PreviaPix({ desconto }: { desconto: number }) {
+export function PreviaPix() {
   return (
     <Card>
       <CardHeader><CardTitle className="text-lg">Como o cliente vê</CardTitle><CardDescription>QR Code fictício, só para ver. Se alguém ler, o banco dá erro e nada é cobrado.</CardDescription></CardHeader>
       <CardContent className="grid grid-cols-1 gap-4">
-        <div><p className="font-semibold">{desconto > 0 ? `Pague agora e ganhe ${desconto}% de desconto` : "Quer deixar pago?"}</p>
-          <p className="text-lg tabular-nums">{desconto > 0 && <s className="mr-2 text-base text-muted-foreground">{reais(4000)}</s>}<strong>{reais(4000 - Math.round(40 * desconto))}</strong> no Pix</p></div>
+        <div><p className="font-semibold">Quer deixar pago?</p>
+          <p className="text-lg tabular-nums"><strong>{reais(4000)}</strong> no Pix</p></div>
         <Qr texto="EXEMPLO-FICTICIO-NAO-PAGUE-BARBEARIA-ALCAPONE" />
       </CardContent>
     </Card>

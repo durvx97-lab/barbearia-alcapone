@@ -581,14 +581,11 @@ function Ajustes({ dados, salvo }: { dados: Dados; salvo: () => void }) {
           <CardContent>
             <form className="grid gap-5" onSubmit={e => salvar(e, () => api.salvarPix(pix))}>
               <label className="flex min-h-10 items-center gap-3 font-medium"><Switch checked={pix.ativo} onCheckedChange={ativo => setPix({ ...pix, ativo })} />Oferecer no site</label>
-              <Field className="max-w-60"><FieldLabel htmlFor="pix-desconto">Desconto para quem paga antes (%)</FieldLabel>
-                <Input id="pix-desconto" type="number" inputMode="numeric" min={0} max={50} step={1} required className="h-10" defaultValue={pix.desconto} onChange={e => setPix({ ...pix, desconto: Number(e.target.value) })} />
-                <FieldDescription>{pix.desconto > 0 ? `Um serviço de R$ 40 sai por ${reais(4000 - Math.round(40 * pix.desconto))}.` : "Com 0, o cliente paga o preço normal."}</FieldDescription></Field>
               <div>{botao}</div>
             </form>
           </CardContent>
         </Card>
-        <PreviaPix desconto={Math.min(Math.max(pix.desconto || 0, 0), 50)} />
+        <PreviaPix />
       </TabsContent>}
     </Tabs>
   );
