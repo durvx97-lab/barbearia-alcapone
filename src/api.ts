@@ -53,6 +53,9 @@ const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const chave = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
 export const supabase = import.meta.env.MODE === "demo" ? criarDemo() : url && chave ? createClient(url, chave) : null;
 
+// Só neste computador (npm run dev), enquanto o banco de verdade não tem o Pix: mostra um QR Code fictício.
+export const PIX_FICTICIO = import.meta.env.MODE === "development";
+
 async function chamar<T>(funcao: string, args: Record<string, unknown> = {}): Promise<T> {
   if (!supabase) throw new Error("O site ainda não está ligado ao Supabase. Preencha o arquivo .env.local.");
   const { data, error } = await supabase.rpc(funcao, args);
@@ -60,6 +63,7 @@ async function chamar<T>(funcao: string, args: Record<string, unknown> = {}): Pr
     // P0001 e 42501 vêm das nossas funções, já escritos para quem está lendo.
     if (error.code === "P0001" || error.message.startsWith("Acesso só")) throw new Error(error.message);
     console.error(funcao, error);
+    if (error.code === "PGRST202") throw new Error("Esta parte ainda não está ligada no banco de verdade.");
     throw new Error("Não deu para falar com a agenda. Confira a internet e tente de novo.");
   }
   return data as T;

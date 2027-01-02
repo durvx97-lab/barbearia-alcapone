@@ -3,7 +3,7 @@ import { ptBR } from "react-day-picker/locale/pt-BR";
 import {
   ArrowLeftIcon, CalendarIcon, CalendarXIcon, CheckIcon, ClockIcon, MailCheckIcon, QrCodeIcon, ScissorsIcon, StoreIcon, UserIcon, UsersIcon, type LucideIcon,
 } from "lucide-react";
-import { api, conta, emailValido, type Agendamento, type Dados, type Servico } from "./api";
+import { api, conta, emailValido, PIX_FICTICIO, type Agendamento, type Dados, type Servico } from "./api";
 import { Codigo } from "./Codigo";
 import { diaDate, dateDia, diaMes, duracao, hoje, hora, NOMES, reais, resolver, semana, somar, tocar } from "./util";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -75,7 +75,7 @@ export function Reserva({ dados, equipe, pronto }: Props) {
 
   const itens = resolver(dados.servicos, escolha);
   const total = itens.reduce((t, s) => t + s.preco, 0);
-  const temPix = !equipe && !!dados.pix?.ativo && total > 0, pix = temPix && pagar === "pix";
+  const temPix = !equipe && (dados.pix ? dados.pix.ativo : PIX_FICTICIO) && total > 0, pix = temPix && pagar === "pix";
   const minutos = itens.reduce((t, s) => t + s.minutos, 0);
   const grupos = [...new Set(dados.servicos.map(s => s.grupo))];
   const chave = escolha.join();

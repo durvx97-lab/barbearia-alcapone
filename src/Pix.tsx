@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2Icon, CopyIcon, QrCodeIcon, Undo2Icon } from "lucide-react";
 import qrcode from "qrcode-generator";
-import { api, type Agendamento, type CobrancaPix, type Devolucao } from "./api";
+import { api, PIX_FICTICIO, type Agendamento, type CobrancaPix, type Devolucao } from "./api";
 import { diaDe, diaMes, hora, reais, zap } from "./util";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -22,7 +22,9 @@ function Qr({ texto }: { texto: string }) {
 }
 
 // Pagamento antecipado na página do horário. O horário já está marcado, pagando ou não.
-export function Pix({ a, mudou }: { a: Agendamento; mudou: (a: Agendamento) => void }) {
+export function Pix({ a: real, mudou }: { a: Agendamento; mudou: (a: Agendamento) => void }) {
+  const ficticio = PIX_FICTICIO && real.pix === undefined && real.status === "confirmado" && new Date(real.inicio) > new Date();
+  const a: Agendamento = ficticio ? { ...real, pix: { estado: "oferta", valor: real.total } } : real;
   const [cobranca, setCobranca] = useState<CobrancaPix | null>(null);
   const [venceu, setVenceu] = useState(false);
   const [copiado, setCopiado] = useState(false);
@@ -31,20 +33,20 @@ export function Pix({ a, mudou }: { a: Agendamento; mudou: (a: Agendamento) => v
   const oferta = a.pix?.estado === "oferta";
 
   useEffect(() => { // confirma sozinho poucos segundos depois de pagar
-    if (!cobranca || !oferta) return;
+    if (!cobranca || !oferta || ficticio) return;
     const t = setInterval(() => {
       setVenceu(new Date(cobranca.vence) < new Date());
       api.ver(a.codigo).then(n => { if (n && (n.pix?.estado !== "oferta" || n.status !== a.status)) mudou(n); }, () => {});
     }, 4000);
     return () => clearInterval(t);
-  }, [cobranca, oferta, a.codigo, a.status, mudou]);
+  }, [cobranca, oferta, ficticio, a.codigo, a.status, mudou]);
 
   async function fazer(acao: () => Promise<void>) {
     setErro(""); setEnviando(true);
     try { await acao(); } catch (e) { setErro((e as Error).message); }
     setEnviando(false);
   }
-  const gerar = () => fazer(async () => { setCobranca(await api.pix(a.codigo)); setVenceu(false); setCopiado(false); });
+  const gerar = () => fazer(async () => { setCobranca(ficticio ? { valor: a.total, copia: "PIX-FICTICIO-SO-PARA-VER", vence: new Date(Date.now() + 18e5).toISOString() } : await api.pix(a.codigo)); setVenceu(false); setCopiado(false); });
   // Escolheu Pix ao marcar: o QR Code já abre.
   const secao = useRef<HTMLElement>(null), abriu = useRef(false);
   useEffect(() => {
@@ -81,7 +83,8 @@ export function Pix({ a, mudou }: { a: Agendamento; mudou: (a: Agendamento) => v
         <Qr texto={cobranca.copia} />
         <Input readOnly aria-label="Pix copia e cola" className="h-11" value={cobranca.copia} onFocus={e => e.target.select()} />
         <Button size="lg" variant="outline" onClick={copiar}>{copiado ? <CheckCircle2Icon /> : <CopyIcon />}{copiado ? "Copiado" : "Copiar código Pix"}</Button>
-        <p className="flex items-center justify-center gap-2 text-sm text-muted-foreground"><Spinner />Esperando o pagamento. Vale até {hora(cobranca.vence)}.</p>
+        {ficticio ? <p className="text-center text-sm text-muted-foreground">QR Code fictício, só para ver. Ele não cobra nada.</p>
+        : <p className="flex items-center justify-center gap-2 text-sm text-muted-foreground"><Spinner />Esperando o pagamento. Vale até {hora(cobranca.vence)}.</p>}
         {SIMULADO && <Button size="lg" variant="secondary" disabled={enviando} onClick={() => fazer(async () => { await api.simularPix(a.codigo); mudou((await api.ver(a.codigo))!); })}>Simular pagamento</Button>}
       </>}
       {erro && <FieldError>{erro}</FieldError>}
