@@ -3,8 +3,8 @@
 import { readFile } from "node:fs/promises";
 import { createServer as http } from "node:http";
 import { createServer, loadEnv } from "vite";
-import { chamar, criarBanco, criarCliente, EQUIPE } from "./banco.mjs";
-import { exemplos } from "./base.mjs";
+import { chamar, criarBanco, criarCliente } from "./banco.mjs";
+import { CONTAS, exemplos } from "./base.mjs";
 
 const env = loadEnv("teste", process.cwd(), "");
 const db = await criarBanco();
@@ -48,9 +48,9 @@ http(async (req, res) => {
       return responder(200, entrar(await criarCliente(db, email), email));
     }
     if (pathname === "/auth/v1/token") {
-      if (corpo.email !== env.TESTE_EMAIL || corpo.password !== env.TESTE_SENHA)
+      if (!CONTAS[corpo.email] || corpo.password !== env.TESTE_SENHA)
         return responder(400, { code: 400, error_code: "invalid_credentials", msg: "Invalid login credentials" });
-      return responder(200, entrar(EQUIPE, env.TESTE_EMAIL));
+      return responder(200, entrar(CONTAS[corpo.email], corpo.email));
     }
     if (pathname === "/auth/v1/user") return pessoa ? responder(200, pessoa) : responder(401, { code: 401, msg: "sem login" });
     if (pathname === "/auth/v1/logout") return responder(200, {});

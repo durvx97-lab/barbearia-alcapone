@@ -2,11 +2,12 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import { ptBR } from "react-day-picker/locale/pt-BR";
 import {
   CalendarDaysIcon, CalendarOffIcon, CalendarPlusIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon,
-  ExternalLinkIcon, LogOutIcon, MessageCircleIcon, MoreHorizontalIcon, PackageIcon, PieChartIcon, PlusIcon, ReceiptIcon, SettingsIcon, Trash2Icon, UndoIcon, UserXIcon, XIcon,
+  ExternalLinkIcon, LogOutIcon, MessageCircleIcon, MoreHorizontalIcon, PackageIcon, PieChartIcon, PlusIcon, ReceiptIcon, SettingsIcon, Trash2Icon, UndoIcon, UsersIcon, UserXIcon, XIcon,
 } from "lucide-react";
 import { toast } from "sonner";
-import { api, supabase, type Cliente, type Dados, type Dia, type Expediente, type ProdutoPainel, type ServicoPainel, type Status } from "./api";
+import { api, supabase, type Cliente, type Dados, type Dia, type Expediente, type Nivel, type ProdutoPainel, type ServicoPainel, type Status } from "./api";
 import { Balanco } from "./Balanco";
+import { Equipe, NIVEIS } from "./Equipe";
 import { Estoque } from "./Estoque";
 import { EscolherFoto } from "./Foto";
 import { Reserva } from "./Reserva";
@@ -47,6 +48,8 @@ const msg = (e: unknown) => (e as Error).message;
 export default function Painel() {
   const [acesso, setAcesso] = useState<"vendo" | "fora" | "negado" | "dentro">("vendo");
   const [email, setEmail] = useState("");
+  const [nivel, setNivel] = useState<Nivel>(1);
+  const [emailDemo, setEmailDemo] = useState(import.meta.env.VITE_DEMO_EMAIL as string | undefined);
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
 
@@ -56,7 +59,10 @@ export default function Painel() {
     if (!data.session) { setAcesso("fora"); return; }
     setEmail(data.session.user.email ?? "");
     try {
-      if (await api.ehEquipe()) setAcesso("dentro");
+      if (await api.ehEquipe()) {
+        setNivel(await api.nivel().catch(() => 3 as const)); // TEMPORARIO: banco ainda sem níveis
+        setAcesso("dentro");
+      }
       else if (DEMO) { await supabase.auth.signOut(); setAcesso("fora"); }
       else setAcesso("negado");
     }
@@ -76,7 +82,7 @@ export default function Painel() {
   }
   const sair = async () => { await supabase?.auth.signOut(); setAcesso("fora"); };
 
-  if (acesso === "dentro") return <TooltipProvider><Dentro email={email} sair={sair} /><Toaster position="top-center" /></TooltipProvider>;
+  if (acesso === "dentro") return <TooltipProvider><Dentro email={email} nivel={nivel} sair={sair} /><Toaster position="top-center" /></TooltipProvider>;
   if (acesso === "vendo") return <div className="grid min-h-svh place-items-center"><Spinner className="size-6" /></div>;
   return (
     <div className="grid min-h-svh place-items-center p-4 md:p-10">
@@ -95,8 +101,11 @@ export default function Painel() {
                   <h1 className="text-2xl font-semibold">Área da equipe</h1>
                   <p className="text-muted-foreground">{DEMO ? "Acesso de demonstração já preenchido. É só entrar." : "Entre para ver a agenda."}</p>
                 </div>
+                {DEMO && <Field><FieldLabel htmlFor="papel">Entrar como</FieldLabel>
+                  <Select value={emailDemo} onValueChange={setEmailDemo}><SelectTrigger id="papel" className="h-11! w-full"><SelectValue /></SelectTrigger>
+                    <SelectContent>{([["equipe", 3], ["gerente", 2], ["funcionario", 1]] as const).map(([n, v]) => <SelectItem key={n} value={`${n}@teste.local`} className="min-h-10">{NIVEIS[v].nome}</SelectItem>)}</SelectContent></Select></Field>}
                 <Field><FieldLabel htmlFor="email">E-mail</FieldLabel>
-                  <Input id="email" name="email" type="email" autoComplete="username" defaultValue={DEMO ? import.meta.env.VITE_DEMO_EMAIL : undefined} required className="h-11" /></Field>
+                  <Input key={emailDemo} id="email" name="email" type="email" autoComplete="username" defaultValue={DEMO ? emailDemo : undefined} required className="h-11" /></Field>
                 <Field><FieldLabel htmlFor="senha">Senha</FieldLabel>
                   <Input id="senha" name="senha" type="password" autoComplete="current-password" defaultValue={DEMO ? import.meta.env.VITE_DEMO_SENHA : undefined} required className="h-11" /></Field>
                 {erro && <FieldError>{erro}</FieldError>}
@@ -113,16 +122,17 @@ export default function Painel() {
 }
 
 const TELAS = {
-  agenda: { nome: "Agenda", icone: CalendarDaysIcon },
-  marcar: { nome: "Novo horário", icone: CalendarPlusIcon },
-  vendas: { nome: "Vendas", icone: ReceiptIcon },
-  balanco: { nome: "Balanço", icone: PieChartIcon },
-  estoque: { nome: "Estoque", icone: PackageIcon },
-  ajustes: { nome: "Ajustes", icone: SettingsIcon },
+  agenda: { nivel: 1, nome: "Agenda", icone: CalendarDaysIcon },
+  marcar: { nivel: 1, nome: "Novo horário", icone: CalendarPlusIcon },
+  vendas: { nivel: 1, nome: "Vendas", icone: ReceiptIcon },
+  balanco: { nivel: 2, nome: "Balanço", icone: PieChartIcon },
+  estoque: { nivel: 2, nome: "Estoque", icone: PackageIcon },
+  equipe: { nivel: 3, nome: "Equipe", icone: UsersIcon },
+  ajustes: { nivel: 3, nome: "Ajustes", icone: SettingsIcon },
 };
 type Tela = keyof typeof TELAS;
 
-function Lateral({ tela, ir, email, sair }: { tela: Tela; ir: (t: Tela) => void; email: string; sair: () => void }) {
+function Lateral({ tela, nivel, ir, email, sair }: { tela: Tela; nivel: Nivel; ir: (t: Tela) => void; email: string; sair: () => void }) {
   const { setOpenMobile } = useSidebar();
   return (
     <Sidebar>
@@ -131,7 +141,7 @@ function Lateral({ tela, ir, email, sair }: { tela: Tela; ir: (t: Tela) => void;
       </SidebarHeader>
       <SidebarContent>
         <SidebarGroup><SidebarGroupContent><SidebarMenu>
-          {(Object.keys(TELAS) as Tela[]).map(t => {
+          {(Object.keys(TELAS) as Tela[]).filter(t => TELAS[t].nivel <= nivel).map(t => {
             const { nome, icone: Icone } = TELAS[t];
             return <SidebarMenuItem key={t}>
               <SidebarMenuButton size="lg" className="h-11 text-base" isActive={t === tela} onClick={() => { ir(t); setOpenMobile(false); }}><Icone />{nome}</SidebarMenuButton>
@@ -141,13 +151,13 @@ function Lateral({ tela, ir, email, sair }: { tela: Tela; ir: (t: Tela) => void;
       </SidebarContent>
       <SidebarFooter><SidebarMenu>
         <SidebarMenuItem><SidebarMenuButton className="h-11" asChild><a href={rota("")} target="_blank" rel="noopener"><ExternalLinkIcon />Ver o site</a></SidebarMenuButton></SidebarMenuItem>
-        <SidebarMenuItem><SidebarMenuButton className="h-11" onClick={sair}><LogOutIcon /><span className="truncate">Sair de {email}</span></SidebarMenuButton></SidebarMenuItem>
+        <SidebarMenuItem><SidebarMenuButton className="h-11" onClick={sair}><LogOutIcon /><span className="truncate">Sair de {email} ({NIVEIS[nivel].nome.toLowerCase()})</span></SidebarMenuButton></SidebarMenuItem>
       </SidebarMenu></SidebarFooter>
     </Sidebar>
   );
 }
 
-function Dentro({ email, sair }: { email: string; sair: () => void }) {
+function Dentro({ email, nivel, sair }: { email: string; nivel: Nivel; sair: () => void }) {
   const [tela, setTela] = useState<Tela>("agenda");
   const [dados, setDados] = useState<Dados | null>(null);
   const [dia, setDia] = useState(hoje());
@@ -160,7 +170,7 @@ function Dentro({ email, sair }: { email: string; sair: () => void }) {
 
   return (
     <SidebarProvider>
-      <Lateral tela={tela} ir={t => { if (t === "vendas") setDiaVendas(hoje()); setTela(t); }} email={email} sair={sair} />
+      <Lateral tela={tela} nivel={nivel} ir={t => { if (t === "vendas") setDiaVendas(hoje()); setTela(t); }} email={email} sair={sair} />
       <SidebarInset>
         <header className="flex h-14 items-center gap-2 border-b px-4">
           <SidebarTrigger className="size-10" />
@@ -168,13 +178,14 @@ function Dentro({ email, sair }: { email: string; sair: () => void }) {
         </header>
         <div className="mx-auto w-full max-w-6xl p-4 md:p-6">
           {!dados ? erro ? <FieldError>{erro}</FieldError> : <Skeleton className="h-96 w-full" />
-          : tela === "agenda" ? <Agenda dados={dados} dia={dia} setDia={setDia} />
+          : tela === "agenda" ? <Agenda nivel={nivel} dados={dados} dia={dia} setDia={setDia} />
           : tela === "marcar" ? <Reserva equipe dados={dados} pronto={a => {
               toast.success(`${a.nome} marcado com ${a.profissional}.`); setDia(diaDe(a.inicio)); setTela("agenda");
             }} />
-          : tela === "vendas" ? <Vendas dados={dados} prof={prof} setProf={setProf} dia={diaVendas} setDia={setDiaVendas} />
+          : tela === "vendas" ? <Vendas nivel={nivel} dados={dados} prof={prof} setProf={setProf} dia={diaVendas} setDia={setDiaVendas} />
           : tela === "balanco" ? <Balanco dados={dados} prof={prof} setProf={setProf} verDia={d => { setDiaVendas(d); setTela("vendas"); }} />
           : tela === "estoque" ? <Estoque />
+          : tela === "equipe" ? <Equipe />
           : <Ajustes dados={dados} salvo={carregar} />}
         </div>
       </SidebarInset>
@@ -182,7 +193,7 @@ function Dentro({ email, sair }: { email: string; sair: () => void }) {
   );
 }
 
-function Agenda({ dados, dia, setDia }: { dados: Dados; dia: string; setDia: (d: string) => void }) {
+function Agenda({ nivel, dados, dia, setDia }: { nivel: Nivel; dados: Dados; dia: string; setDia: (d: string) => void }) {
   const [lista, setLista] = useState<Dia | null>(null);
   const [erro, setErro] = useState("");
   const [versao, setVersao] = useState(0);
@@ -255,7 +266,7 @@ function Agenda({ dados, dia, setDia }: { dados: Dados; dia: string; setDia: (d:
                     </div>
                     <Button variant="outline" onClick={() => fazer(() => api.desbloquear(b.id), "Folga removida.")}>Tirar</Button>
                   </div>))}
-                {meus.map(a => <Atendimento key={a.id} a={a} mudar={(s, t) => fazer(() => api.status(a.id, s), t)} />)}
+                {meus.map(a => <Atendimento key={a.id} a={a} desfaz={nivel >= 2 || a.status !== "concluido"} mudar={(s, t) => fazer(() => api.status(a.id, s), t)} />)}
                 {!meus.length && !folgas.length && <p className="rounded-lg border border-dashed p-6 text-center text-muted-foreground">Ninguém marcado.</p>}
               </CardContent>
             </Card>;
@@ -268,7 +279,7 @@ function Agenda({ dados, dia, setDia }: { dados: Dados; dia: string; setDia: (d:
 
 const ROTULO: Record<Status, string> = { confirmado: "Marcado", concluido: "Concluído", faltou: "Faltou", cancelado: "Cancelado" };
 
-function Atendimento({ a, mudar }: { a: Cliente; mudar: (s: Status, texto: string) => void }) {
+function Atendimento({ a, desfaz, mudar }: { a: Cliente; desfaz: boolean; mudar: (s: Status, texto: string) => void }) {
   const [certeza, setCerteza] = useState(false);
   const marcado = a.status === "confirmado";
   return (
@@ -281,7 +292,7 @@ function Atendimento({ a, mudar }: { a: Cliente; mudar: (s: Status, texto: strin
           {!marcado && <Badge variant={a.status === "faltou" ? "destructive" : "secondary"}>{ROTULO[a.status]}</Badge>}</div>
       </div>
       {marcado && <Button variant="outline" className="size-10" aria-label={`Concluir ${a.nome}`} title="Concluir" onClick={() => mudar("concluido", "Atendimento concluído.")}><CheckIcon /></Button>}
-      <DropdownMenu>
+      {(a.telefone || desfaz) && <DropdownMenu>
         <DropdownMenuTrigger asChild><Button variant="ghost" className="size-10" aria-label={`Opções de ${a.nome}`}><MoreHorizontalIcon /></Button></DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-52 *:min-h-10">
           {a.telefone && <DropdownMenuItem asChild><a target="_blank" rel="noopener"
@@ -289,9 +300,9 @@ function Atendimento({ a, mudar }: { a: Cliente; mudar: (s: Status, texto: strin
           {marcado ? <>
             <DropdownMenuItem onSelect={() => mudar("faltou", "Falta registrada.")}><UserXIcon />Cliente faltou</DropdownMenuItem>
             <DropdownMenuItem variant="destructive" onSelect={() => setCerteza(true)}><XIcon />Cancelar horário</DropdownMenuItem>
-          </> : <DropdownMenuItem onSelect={() => mudar("confirmado", "Voltou para marcado.")}><UndoIcon />Voltar para marcado</DropdownMenuItem>}
+          </> : desfaz && <DropdownMenuItem onSelect={() => mudar("confirmado", "Voltou para marcado.")}><UndoIcon />Voltar para marcado</DropdownMenuItem>}
         </DropdownMenuContent>
-      </DropdownMenu>
+      </DropdownMenu>}
       <AlertDialog open={certeza} onOpenChange={setCerteza}>
         <AlertDialogContent>
           <AlertDialogHeader>

@@ -36,9 +36,20 @@ Depois de enviada, uma migração não deve ser editada. Para mudar o banco, cri
 
 ### Dar acesso ao painel
 
-1. No painel do Supabase, em Authentication > Users, crie o usuário com e-mail e senha.
-2. Rode, trocando o e-mail:
-   `npx supabase db query --remote "insert into public.equipe select id from auth.users where email = 'EMAIL'"`
+1. No painel do Supabase, em Authentication > Users > Add user, crie a conta com e-mail e senha
+   (deixe "Auto Confirm User" marcado).
+2. No painel do site, entre como dono, abra Equipe > Adicionar, escreva o e-mail e escolha o nível.
+
+Só o primeiro dono precisa ser posto direto no banco:
+`npx supabase db query --remote "insert into public.equipe (user_id, nivel) select id, 3 from auth.users where email = 'EMAIL'"`
+
+| Nível | Pode |
+| --- | --- |
+| 1 Funcionário | Agenda, folgas e registrar vendas |
+| 2 Gerente | O de cima, mais desconto, editar e apagar vendas, estoque e balanço |
+| 3 Dono | Tudo, inclusive preços, produtos, funcionamento e equipe |
+
+Quem confere é o banco (`_exigir_nivel`); a tela só esconde o que a pessoa não pode usar.
 
 ## E-mail dos clientes (Resend)
 
@@ -77,7 +88,8 @@ As tabelas são fechadas. O app deve chamar as mesmas funções que o site, com 
 
 - Sem login: `site_dados`, `produtos_fotos`, `horarios_livres`, `ver_agendamento`, `cancelar_agendamento`
 - Cliente com e-mail validado (`signInWithOtp` e `verifyOtp`): `agendar`, `meus_horarios`
-- Equipe (após login): `eh_equipe`, `painel_dia`, `painel_status`, `painel_bloquear`,
+- Equipe (após login, conforme o nível): `eh_equipe`, `meu_nivel`, `painel_equipe`,
+  `painel_salvar_acesso`, `painel_remover_acesso`, `painel_editar_venda`, `painel_dia`, `painel_status`, `painel_bloquear`,
   `painel_desbloquear`, `painel_servicos`, `painel_salvar_servico`, `painel_criar_servico`,
   `painel_remover_servico`, `painel_produtos`, `painel_criar_produto`, `painel_salvar_produto`,
   `painel_remover_produto`, `painel_foto_produto`, `painel_estoque`, `painel_mover_estoque`,

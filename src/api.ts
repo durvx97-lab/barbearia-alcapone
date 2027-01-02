@@ -17,11 +17,14 @@ export type EstoqueDados = {
 };
 export type TipoVenda = "servico" | "produto";
 // id nulo = veio de um horário concluído na agenda
-export type Registro = { id: number | null; profissional_id: string | null; tipo: TipoVenda; nome: string; cliente: string | null; quantidade: number; total: number; quando: string };
+export type Registro = { id: number | null; profissional_id: string | null; tipo: TipoVenda; nome: string; cliente: string | null; quantidade: number; preco: number; desconto: number; total: number; quando: string };
 export type VendasDia = { registros: Registro[]; pendentes: { id: string; profissional_id: string; nome: string; inicio: string; total: number; servicos: string }[] };
 export type LinhaBalanco = { dia: string; profissional_id: string | null; tipo: TipoVenda; nome: string; quantidade: number; total: number };
 // pendentes: o profissional de cada horário que passou sem ser concluído
 export type Balanco = { linhas: LinhaBalanco[]; pendentes: string[] };
+// 1 funcionário, 2 gerente, 3 dono. Quem decide é o banco; a tela só esconde o que não dá para usar.
+export type Nivel = 1 | 2 | 3;
+export type Acesso = { id: string; email: string; nivel: Nivel; eu: boolean };
 export type Profissional = { id: string; nome: string };
 export type Expediente = { dia: number; abre: string | null; fecha: string | null };
 export type Dados = { servicos: Servico[]; produtos: Produto[]; profissionais: Profissional[]; expediente: Expediente[] };
@@ -92,6 +95,10 @@ export const api = {
   cancelar: (codigo: string) => chamar<Agendamento>("cancelar_agendamento", { p_codigo: codigo }),
 
   ehEquipe: () => chamar<boolean>("eh_equipe"),
+  nivel: () => chamar<Nivel>("meu_nivel"),
+  equipe: () => chamar<Acesso[]>("painel_equipe"),
+  salvarAcesso: (email: string, nivel: Nivel) => chamar<void>("painel_salvar_acesso", { p_email: email, p_nivel: nivel }),
+  removerAcesso: (id: string) => chamar<void>("painel_remover_acesso", { p_id: id }),
   dia: (dia: string) => chamar<Dia>("painel_dia", { p_dia: dia }),
   status: (id: string, status: Status) => chamar<void>("painel_status", { p_id: id, p_status: status }),
   bloquear: (dia: string, de: string | null, ate: string | null, profissional: string | null, motivo: string) =>
@@ -112,8 +119,10 @@ export const api = {
   moverEstoque: (id: number, tipo: TipoEstoque, quantidade: number | null) =>
     chamar<number | null>("painel_mover_estoque", { p_id: id, p_tipo: tipo, p_quantidade: quantidade }),
   vendas: (dia: string) => chamar<VendasDia>("painel_vendas", { p_dia: dia }),
-  registrar: (tipo: TipoVenda, item: string, quantidade: number, dia: string, profissional: string | null) =>
-    chamar<void>("painel_registrar", { p_tipo: tipo, p_item: item, p_quantidade: quantidade, p_dia: dia, p_profissional: profissional }),
+  registrar: (tipo: TipoVenda, item: string, quantidade: number, dia: string, profissional: string | null, desconto: number) =>
+    chamar<void>("painel_registrar", { p_tipo: tipo, p_item: item, p_quantidade: quantidade, p_dia: dia, p_profissional: profissional, ...(desconto && { p_desconto: desconto }) }),
+  editarVenda: (id: number, quantidade: number, desconto: number, profissional: string | null) =>
+    chamar<void>("painel_editar_venda", { p_id: id, p_quantidade: quantidade, p_desconto: desconto, p_profissional: profissional }),
   removerVenda: (id: number) => chamar<void>("painel_remover_venda", { p_id: id }),
   balanco: (de: string, ate: string) => chamar<Balanco>("painel_balanco", { p_de: de, p_ate: ate }),
   salvarExpediente: (e: Expediente) =>

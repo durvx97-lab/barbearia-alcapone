@@ -13,7 +13,7 @@ export async function preparar(db, migracoes) {
   `);
   for (const sql of migracoes) await db.exec(sql);
   await db.query("insert into auth.users values ($1, 'equipe@teste.local', now())", [EQUIPE]);
-  await db.query("insert into public.equipe values ($1)", [EQUIPE]);
+  await db.query("insert into public.equipe (user_id, nivel) values ($1, 3)", [EQUIPE]);
 }
 
 // Fotos e quantidades de exemplo. "fotos" é { nome-do-arquivo: imagem em data URI }.
@@ -21,7 +21,16 @@ const PRODUTOS = {
   "pomada-caramelo": ["Pomada caramelo", 12, 2], "pomada-efeito-seco": ["Pomada efeito seco", 4, 1],
   "pomada-matte": ["Pomada matte", 8, 1], "shampoo-arsenal-da-barba": ["Shampoo Arsenal da Barba", 5, 5],
 };
+export const CONTAS = {
+  "equipe@teste.local": EQUIPE,
+  "gerente@teste.local": "00000000-0000-4000-8000-000000000002",
+  "funcionario@teste.local": "00000000-0000-4000-8000-000000000003",
+};
 export async function exemplos(db, fotos) {
+  for (const [email, nivel] of [["gerente@teste.local", 2], ["funcionario@teste.local", 1]]) {
+    await db.query("insert into auth.users values ($1, $2, now())", [CONTAS[email], email]);
+    await db.query("insert into public.equipe (user_id, nivel) values ($1, $2)", [CONTAS[email], nivel]);
+  }
   await db.query("select set_config('request.uid', $1, true)", [EQUIPE]);
   for (const [arquivo, [nome, tinha, vendeu]] of Object.entries(PRODUTOS)) {
     const { rows: [{ id }] } = await db.query("select id from public.produtos where nome = $1", [nome]);

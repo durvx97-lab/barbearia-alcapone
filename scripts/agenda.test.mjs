@@ -284,6 +284,99 @@ test("registro do dia e balanço fecham a conta", async () => {
       await assert.rejects(chamar(db, f, a, uid), erro);
 });
 
+test("desconto e correção de venda", async () => {
+  const eq = (f, args = {}) => chamar(db, f, args, EQUIPE);
+  const gel = await eq("painel_criar_produto", { p_nome: "Gel com desconto", p_preco: 2000 });
+  await eq("painel_mover_estoque", { p_id: gel.id, p_tipo: "contagem", p_quantidade: 10 });
+  const dia = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+  const registrar = (q, desconto, tipo = "produto", item = String(gel.id)) =>
+    eq("painel_registrar", { p_tipo: tipo, p_item: item, p_quantidade: q, p_dia: dia, p_profissional: eduardo, p_desconto: desconto });
+  const venda = async () => (await eq("painel_vendas", { p_dia: dia })).registros[0];
+  const estoque = async () => (await eq("painel_estoque")).produtos.find(p => p.id === gel.id).estoque;
+  const total = async () => (await eq("painel_balanco", { p_de: dia, p_ate: dia })).linhas.reduce((s, l) => s + l.total, 0);
+
+  await registrar(2, 500);
+  const { id, desconto, total: t } = await venda();
+  assert.deepEqual([desconto, t, await total(), await estoque()], [500, 3500, 3500, 8]);
+  for (const ruim of [4001, -1]) await assert.rejects(registrar(2, ruim), /não pode ser maior/);
+  await assert.rejects(registrar(1, 100, "servico", "corte"), /só para produtos/);
+  assert.equal(await estoque(), 8); // recusado não baixa
+
+  const editar = (q, d, quem = felipinho) => eq("painel_editar_venda", { p_id: id, p_quantidade: q, p_desconto: d, p_profissional: quem });
+  await editar(5, 1000);
+  assert.deepEqual([(await venda()).total, (await venda()).profissional_id, await total(), await estoque()], [9000, felipinho, 9000, 5]);
+  await editar(1, 2000, null); // de graça, sem profissional
+  assert.deepEqual([(await venda()).total, (await venda()).profissional_id, await estoque()], [0, null, 9]);
+  await assert.rejects(editar(11, 0), /Só tem mais 9/);
+  await assert.rejects(editar(1, 2001), /não pode ser maior/);
+  for (const q of [0, null, 10000]) await assert.rejects(editar(q, 0), /Confira a quantidade/);
+  await eq("painel_remover_venda", { p_id: id });
+  assert.equal(await estoque(), 10);
+  await assert.rejects(editar(1, 0), /não existe mais/);
+  await eq("painel_remover_produto", { p_id: gel.id });
+});
+
+test("cada nível só faz o que pode", async () => {
+  const dono = (f, args = {}) => chamar(db, f, args, EQUIPE);
+  const gerente = await criarCliente(db, "gerente@teste.local"), func = await criarCliente(db, "func@teste.local");
+  const acesso = (email, nivel, quem = EQUIPE) => chamar(db, "painel_salvar_acesso", { p_email: email, p_nivel: nivel }, quem);
+  await assert.rejects(chamar(db, "painel_vendas", { p_dia: "2026-01-01" }, func), /só para a equipe/); // conta sem acesso
+  assert.equal(await chamar(db, "meu_nivel", {}, func), 0);
+  await acesso("Gerente@teste.local ", 2);
+  await acesso("func@teste.local", 1);
+  assert.deepEqual([await dono("meu_nivel"), await chamar(db, "meu_nivel", {}, gerente), await chamar(db, "meu_nivel", {}, func)], [3, 2, 1]);
+
+  const item = String((await dono("painel_produtos"))[0].id), dia = new Date(Date.now() - 40 * 864e5).toISOString().slice(0, 10);
+  const venda = { p_tipo: "produto", p_item: item, p_quantidade: 1, p_dia: dia, p_profissional: eduardo };
+  await chamar(db, "painel_registrar", venda, func);
+  await assert.rejects(chamar(db, "painel_registrar", { ...venda, p_desconto: 100 }, func), /gerente ou dono/);
+  await chamar(db, "painel_registrar", { ...venda, p_desconto: 100 }, gerente);
+  const id = (await chamar(db, "painel_vendas", { p_dia: dia }, func)).registros[0].id;
+
+  // função, argumentos, menor nível que passa
+  const regras = [
+    ["painel_editar_venda", { p_id: id, p_quantidade: 1, p_desconto: 0, p_profissional: eduardo }, 2],
+    ["painel_balanco", { p_de: dia, p_ate: dia }, 2], ["painel_estoque", {}, 2],
+    ["painel_mover_estoque", { p_id: 999999, p_tipo: "entrada", p_quantidade: 1 }, 2], ["painel_remover_venda", { p_id: id }, 2],
+    ["painel_salvar_servico", { p_id: "nada", p_preco: 1, p_minutos: 30, p_ativo: true }, 3],
+    ["painel_criar_servico", { p_grupo: "xx", p_nome: "x", p_preco: 1, p_minutos: 30 }, 3], ["painel_remover_servico", { p_id: "nada" }, 3],
+    ["painel_criar_produto", { p_nome: "x", p_preco: 1 }, 3], ["painel_salvar_produto", { p_id: 999999, p_preco: 1, p_ativo: true }, 3],
+    ["painel_remover_produto", { p_id: 999999 }, 3], ["painel_foto_produto", { p_id: 999999, p_imagem: null }, 3],
+    ["painel_salvar_expediente", { p_dia: 0, p_abre: null, p_fecha: null }, 3],
+    ["painel_equipe", {}, 3], ["painel_salvar_acesso", { p_email: "nada@teste.local", p_nivel: 1 }, 3],
+    ["painel_remover_acesso", { p_id: "00000000-0000-4000-8000-000000000099" }, 3],
+  ];
+  for (const [f, args, minimo] of regras) for (const [uid, nivel] of [[func, 1], [gerente, 2], [EQUIPE, 3]]) {
+    const erro = await chamar(db, f, args, uid).then(() => "", e => e.message);
+    assert.equal(/^Acesso só/.test(erro), nivel < minimo, `${f} no nível ${nivel}: ${erro}`);
+    assert.doesNotMatch(erro, /permission denied/);
+  }
+  await dono("painel_remover_venda", { p_id: id });
+  assert.equal(await chamar(db, "painel_dia", { p_dia: dia }, func).then(d => d.agendamentos.length), 0);
+
+  // funcionário conclui, mas não desfaz
+  const { rows: [a] } = await db.query(`insert into public.agendamentos (profissional_id, nome, inicio, fim, total)
+    values ($1, 'Zé', $2::timestamptz, $2::timestamptz + interval '1 hour', 1) returning id`, [eduardo, as(dia, "10:00")]);
+  const mudar = (s, uid) => chamar(db, "painel_status", { p_id: a.id, p_status: s }, uid);
+  await mudar("faltou", func); await mudar("concluido", func);
+  await assert.rejects(mudar("confirmado", func), /gerente ou dono/);
+  await mudar("cancelado", gerente);
+
+  // quem mexe na equipe
+  await assert.rejects(acesso("ninguem@teste.local", 1), /Não existe conta/);
+  await db.query("insert into auth.users values (gen_random_uuid(), 'semconfirmar@teste.local', null)");
+  await assert.rejects(acesso("semconfirmar@teste.local", 1), /Não existe conta/);
+  for (const n of [0, 4, null]) await assert.rejects(acesso("func@teste.local", n), /nível/);
+  await assert.rejects(acesso("equipe@teste.local", 1), /pelo menos um dono/);
+  await assert.rejects(dono("painel_remover_acesso", { p_id: EQUIPE }), /pelo menos um dono/);
+  assert.deepEqual((await dono("painel_equipe")).map(e => [e.email, e.nivel, e.eu]),
+    [["equipe@teste.local", 3, true], ["gerente@teste.local", 2, false], ["func@teste.local", 1, false]]);
+  await dono("painel_remover_acesso", { p_id: func });
+  await assert.rejects(chamar(db, "painel_registrar", venda, func), /só para a equipe/);
+  await dono("painel_remover_acesso", { p_id: gerente });
+  for (const f of ["meu_nivel", "painel_equipe"]) await assert.rejects(chamar(db, f), /permission denied/);
+});
+
 test("painel muda preço e expediente; o passado não muda", async () => {
   const dia = proximo(2, 3);
   const a = await marcar(["bigode"], as(dia, "09:00"), "14900000008");

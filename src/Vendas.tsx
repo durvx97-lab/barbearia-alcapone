@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { ChevronLeftIcon, ChevronRightIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
-import { api, type Dados, type Registro, type TipoVenda, type VendasDia } from "./api";
+import { api, type Dados, type Nivel, type Registro, type TipoVenda, type VendasDia } from "./api";
 import { diaMes, hoje, hora, NOMES, reais, semana, somar } from "./util";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -56,10 +56,12 @@ export function Numero({ titulo, valor, nota, className }: { titulo: string; val
   );
 }
 
-export function Vendas({ dados: cadastro, prof, setProf, dia, setDia }: { dados: Dados; prof: string; setProf: (p: string) => void; dia: string; setDia: (d: string) => void }) {
+export function Vendas({ nivel, dados: cadastro, prof, setProf, dia, setDia }: { nivel: Nivel; dados: Dados; prof: string; setProf: (p: string) => void; dia: string; setDia: (d: string) => void }) {
   const [dados, setDados] = useState<VendasDia | null>(null);
   const [erro, setErro] = useState("");
   const [apagar, setApagar] = useState<Registro | null>(null);
+  const [editando, setEditando] = useState<Registro | null>(null);
+  const edita = nivel >= 2;
   const [versao, setVersao] = useState(0);
   const atualizar = useCallback(() => setVersao(v => v + 1), []);
 
@@ -81,7 +83,7 @@ export function Vendas({ dados: cadastro, prof, setProf, dia, setDia }: { dados:
     <div className="grid gap-6">
       <Navegar texto={nomeDia(dia)} voltar={() => setDia(somar(dia, -1))} avancar={dia < hoje() ? () => setDia(somar(dia, 1)) : undefined}>
         <div className="max-sm:w-full max-sm:*:w-full"><EscolherProfissional dados={cadastro} prof={prof} setProf={setProf} /></div>
-        <Registrar dados={cadastro} prof={prof} dia={dia} pronto={atualizar} />
+        <Registrar desconta={edita} dados={cadastro} prof={prof} dia={dia} pronto={atualizar} />
       </Navegar>
       {erro && <FieldError>{erro}</FieldError>}
       {!dados ? !erro && <Skeleton className="h-80 w-full" /> : <>
@@ -105,20 +107,24 @@ export function Vendas({ dados: cadastro, prof, setProf, dia, setDia }: { dados:
         </Card>}
         <Card>
           <CardHeader><CardTitle className="text-lg">Registros do dia</CardTitle>
-            <CardDescription>Horário concluído na agenda entra aqui sozinho.</CardDescription></CardHeader>
+            <CardDescription>Horário concluído na agenda entra aqui sozinho.{!edita && " Errou? Peça a correção ao gerente ou ao dono."}</CardDescription></CardHeader>
           <CardContent className="grid divide-y">
             {!registros.length && <p className="rounded-lg border border-dashed p-6 text-center text-muted-foreground">{prof === "todos" ? "Nada registrado neste dia." : "Nada neste dia para esta escolha."}</p>}
             {registros.map((r, i) => (
               <div key={r.id ?? `a${i}`} className="flex min-h-14 items-center gap-3 py-2">
                 <div className="min-w-0 flex-1"><p className="font-medium wrap-anywhere">{r.quantidade > 1 && `${r.quantidade}× `}{r.nome}</p>
-                  <p className="text-sm text-muted-foreground">{[r.tipo === "produto" ? "Produto" : "Serviço", hora(r.quando), r.cliente, r.profissional_id && `por ${nomeProfissional(cadastro, r.profissional_id)}`].filter(Boolean).join(", ")}</p></div>
+                  <p className="text-sm text-muted-foreground">{[r.tipo === "produto" ? "Produto" : "Serviço", hora(r.quando), r.cliente, r.profissional_id && `por ${nomeProfissional(cadastro, r.profissional_id)}`, r.desconto > 0 && `desconto de ${reais(r.desconto)}`].filter(Boolean).join(", ")}</p></div>
                 <span className="font-semibold tabular-nums">{reais(r.total)}</span>
-                {r.id !== null ? <Button variant="ghost" className="size-10 text-muted-foreground" aria-label={`Apagar ${r.nome}`} title="Apagar" onClick={() => setApagar(r)}><Trash2Icon /></Button>
-                  : <span className="w-10" />}
+                {edita && (r.id !== null ? <div className="flex"><Button variant="ghost" className="size-10 text-muted-foreground" aria-label={`Editar ${r.nome}`} title="Editar" onClick={() => setEditando(r)}><PencilIcon /></Button>
+                  <Button variant="ghost" className="size-10 text-muted-foreground" aria-label={`Apagar ${r.nome}`} title="Apagar" onClick={() => setApagar(r)}><Trash2Icon /></Button></div>
+                  : <span className="w-20" />)}
               </div>))}
           </CardContent>
         </Card>
       </>}
+      <Dialog open={!!editando} onOpenChange={a => { if (!a) setEditando(null); }}>
+        {editando && <Editar r={editando} dados={cadastro} pronto={() => { setEditando(null); atualizar(); }} />}
+      </Dialog>
       <AlertDialog open={!!apagar} onOpenChange={a => { if (!a) setApagar(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -135,22 +141,88 @@ export function Vendas({ dados: cadastro, prof, setProf, dia, setDia }: { dados:
   );
 }
 
+// Desconto em reais ou em porcentagem. Quem usa recebe sempre em centavos.
+type Desconto = { valor: string; em: "reais" | "pct" };
+const centavos = (d: Desconto, total: number) => Math.round(d.em === "pct" ? total * Number(d.valor) / 100 : Number(d.valor) * 100);
+
+function CampoDesconto({ d, mudar }: { d: Desconto; mudar: (d: Desconto) => void }) {
+  return (
+    <Field><FieldLabel htmlFor="desconto">Desconto na venda toda (opcional)</FieldLabel>
+      <div className="flex gap-2">
+        <Input id="desconto" type="number" inputMode="decimal" min={0} max={d.em === "pct" ? 100 : undefined} step="0.01" placeholder="0" value={d.valor} onChange={e => mudar({ ...d, valor: e.target.value })} className="h-11" />
+        <Select value={d.em} onValueChange={em => mudar({ ...d, em: em as Desconto["em"] })}><SelectTrigger aria-label="Desconto em" className="h-11! w-24"><SelectValue /></SelectTrigger>
+          <SelectContent><SelectItem value="reais" className="min-h-10">R$</SelectItem><SelectItem value="pct" className="min-h-10">%</SelectItem></SelectContent></Select>
+      </div></Field>
+  );
+}
+
+function CampoQuem({ dados, tipo, quem, setQuem }: { dados: Dados; tipo: TipoVenda; quem: string; setQuem: (q: string) => void }) {
+  return (
+    <Field><FieldLabel htmlFor="quem-fez">{tipo === "servico" ? "Quem fez" : "Quem vendeu"}</FieldLabel>
+      <Select key={`quem-${tipo}`} value={tipo === "servico" && quem === "nenhum" ? "" : quem} onValueChange={setQuem}><SelectTrigger id="quem-fez" className="h-11! w-full"><SelectValue placeholder="Escolher" /></SelectTrigger>
+        <SelectContent>{dados.profissionais.map(p => <SelectItem key={p.id} value={p.id} className="min-h-10">{p.nome}</SelectItem>)}
+          {tipo === "produto" && <SelectItem value="nenhum" className="min-h-10">{SEM}</SelectItem>}</SelectContent></Select></Field>
+  );
+}
+
+const CampoQuantidade = ({ valor, mudar }: { valor: string; mudar: (v: string) => void }) => (
+  <Field><FieldLabel htmlFor="quantos">Quantidade</FieldLabel>
+    <Input id="quantos" type="number" inputMode="numeric" required min={1} max={9999} step={1} value={valor} onChange={e => mudar(e.target.value)} onFocus={e => e.target.select()} className="h-11" /></Field>
+);
+
+// Mostra o preço cheio riscado quando tem desconto.
+function Conta({ cheio, desconto }: { cheio: number; desconto: number }) {
+  return <p className="mr-auto text-lg font-semibold tabular-nums">{desconto > 0 && <s className="mr-2 text-sm font-normal text-muted-foreground">{reais(cheio)}</s>}{reais(Math.max(cheio - desconto, 0))}</p>;
+}
+
+function Editar({ r, dados, pronto }: { r: Registro; dados: Dados; pronto: () => void }) {
+  const [quantidade, setQuantidade] = useState(String(r.quantidade));
+  const [quem, setQuem] = useState(r.profissional_id ?? "nenhum");
+  const [desconto, setDesconto] = useState<Desconto>({ valor: r.desconto ? String(r.desconto / 100) : "", em: "reais" });
+  const [erro, setErro] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const cheio = r.preco * Number(quantidade), tira = r.tipo === "produto" ? centavos(desconto, cheio) : 0;
+
+  async function salvar(e: FormEvent) {
+    e.preventDefault();
+    setErro(""); setEnviando(true);
+    try { await api.editarVenda(r.id!, Number(quantidade), tira, quem === "nenhum" ? null : quem); toast.success("Registro corrigido."); pronto(); }
+    catch (x) { setErro(msg(x)); setEnviando(false); }
+  }
+  return (
+    <DialogContent>
+      <DialogHeader><DialogTitle>Editar registro</DialogTitle><DialogDescription>{r.nome}, {reais(r.preco)} cada</DialogDescription></DialogHeader>
+      <form onSubmit={salvar}>
+        <FieldGroup className="gap-4">
+          <CampoQuem dados={dados} tipo={r.tipo} quem={quem} setQuem={setQuem} />
+          <CampoQuantidade valor={quantidade} mudar={setQuantidade} />
+          {r.tipo === "produto" && <CampoDesconto d={desconto} mudar={setDesconto} />}
+          {erro && <FieldError>{erro}</FieldError>}
+          <DialogFooter className="items-center"><Conta cheio={cheio} desconto={tira} />
+            <Button className="h-10" disabled={enviando}>{enviando && <Spinner />}Salvar</Button></DialogFooter>
+        </FieldGroup>
+      </form>
+    </DialogContent>
+  );
+}
+
 type Opcao = { id: string; nome: string; preco: number };
 
-function Registrar({ dados, prof, dia, pronto }: { dados: Dados; prof: string; dia: string; pronto: () => void }) {
+function Registrar({ desconta, dados, prof, dia, pronto }: { desconta: boolean; dados: Dados; prof: string; dia: string; pronto: () => void }) {
   const [aberto, setAberto] = useState(false);
   const [tipo, setTipo] = useState<TipoVenda>("servico");
   const [listas, setListas] = useState<Record<TipoVenda, Opcao[]> | null>(null);
   const [item, setItem] = useState("");
   const [quem, setQuem] = useState("");
   const [quantidade, setQuantidade] = useState("1");
+  const [desconto, setDesconto] = useState<Desconto>({ valor: "", em: "reais" });
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
 
   function abrir(a: boolean) {
     setAberto(a);
     if (!a) return;
-    setErro(""); setItem(""); setQuantidade("1");
+    setErro(""); setItem(""); setQuantidade("1"); setDesconto({ valor: "", em: "reais" });
     setQuem(prof === "todos" ? "" : prof);
     Promise.all([api.servicos(), api.produtos()]).then(
       ([servico, p]) => setListas({ servico, produto: p.map(x => ({ id: String(x.id), nome: x.nome, preco: x.preco })) }), e => setErro(msg(e)));
@@ -161,11 +233,12 @@ function Registrar({ dados, prof, dia, pronto }: { dados: Dados; prof: string; d
     const quemFez = quem === "nenhum" ? null : quem;
     if (quemFez === "" || (tipo === "servico" && !quemFez)) { setErro(tipo === "servico" ? "Escolha quem fez." : "Escolha quem vendeu."); return; }
     setErro(""); setEnviando(true);
-    try { await api.registrar(tipo, item, Number(quantidade), dia, quemFez); setAberto(false); toast.success("Registrado."); pronto(); }
+    try { await api.registrar(tipo, item, Number(quantidade), dia, quemFez, tira); setAberto(false); toast.success("Registrado."); pronto(); }
     catch (x) { setErro(msg(x)); }
     setEnviando(false);
   }
   const escolhido = listas?.[tipo].find(o => o.id === item);
+  const cheio = (escolhido?.preco ?? 0) * Number(quantidade), tira = desconta && tipo === "produto" ? centavos(desconto, cheio) : 0;
 
   return (
     <Dialog open={aberto} onOpenChange={abrir}>
@@ -181,15 +254,12 @@ function Registrar({ dados, prof, dia, pronto }: { dados: Dados; prof: string; d
             <Field><FieldLabel htmlFor="item">{tipo === "servico" ? "Qual serviço" : "Qual produto"}</FieldLabel>
               <Select key={tipo} value={item} onValueChange={setItem} disabled={!listas}><SelectTrigger id="item" className="h-11! w-full"><SelectValue placeholder="Escolher" /></SelectTrigger>
                 <SelectContent>{listas?.[tipo].map(o => <SelectItem key={o.id} value={o.id} className="min-h-10">{o.nome}, {reais(o.preco)}</SelectItem>)}</SelectContent></Select></Field>
-            <Field><FieldLabel htmlFor="quem-fez">{tipo === "servico" ? "Quem fez" : "Quem vendeu"}</FieldLabel>
-              <Select key={`quem-${tipo}`} value={tipo === "servico" && quem === "nenhum" ? "" : quem} onValueChange={setQuem}><SelectTrigger id="quem-fez" className="h-11! w-full"><SelectValue placeholder="Escolher" /></SelectTrigger>
-                <SelectContent>{dados.profissionais.map(p => <SelectItem key={p.id} value={p.id} className="min-h-10">{p.nome}</SelectItem>)}
-                  {tipo === "produto" && <SelectItem value="nenhum" className="min-h-10">{SEM}</SelectItem>}</SelectContent></Select></Field>
-            <Field><FieldLabel htmlFor="quantos">Quantidade</FieldLabel>
-              <Input id="quantos" type="number" inputMode="numeric" required min={1} max={9999} step={1} value={quantidade} onChange={e => setQuantidade(e.target.value)} onFocus={e => e.target.select()} className="h-11" /></Field>
+            <CampoQuem dados={dados} tipo={tipo} quem={quem} setQuem={setQuem} />
+            <CampoQuantidade valor={quantidade} mudar={setQuantidade} />
+            {desconta && tipo === "produto" && <CampoDesconto d={desconto} mudar={setDesconto} />}
             {erro && <FieldError>{erro}</FieldError>}
             <DialogFooter className="items-center">
-              {escolhido && Number(quantidade) > 0 && <p className="mr-auto text-lg font-semibold tabular-nums">{reais(escolhido.preco * Number(quantidade))}</p>}
+              {escolhido && Number(quantidade) > 0 && <Conta cheio={cheio} desconto={tira} />}
               <Button className="h-10" disabled={enviando || !listas}>{enviando && <Spinner />}Registrar</Button>
             </DialogFooter>
           </FieldGroup>

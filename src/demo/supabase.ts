@@ -3,7 +3,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 const SESSAO = "alcapone.demo";
-const EQUIPE = "00000000-0000-4000-8000-000000000001";
+// Uma conta para cada nível de acesso (as mesmas de scripts/base.mjs).
+const CONTAS: Record<string, string> = {
+  "equipe@teste.local": "00000000-0000-4000-8000-000000000001",
+  "gerente@teste.local": "00000000-0000-4000-8000-000000000002",
+  "funcionario@teste.local": "00000000-0000-4000-8000-000000000003",
+};
 const banco = () => import("./banco");
 type Pessoa = { id: string; email: string };
 const ler = (): Pessoa | null => JSON.parse(localStorage.getItem(SESSAO) ?? "null");
@@ -23,8 +28,8 @@ export const criarDemo = () => ({
       return entrar({ id: await (await banco()).cliente(e), email: e });
     },
     async signInWithPassword({ email, password }: { email: string; password: string }) {
-      return email === import.meta.env.VITE_DEMO_EMAIL && password === import.meta.env.VITE_DEMO_SENHA
-        ? entrar({ id: EQUIPE, email }) : { data: {}, error: { code: "invalid_credentials" } };
+      return CONTAS[email] && password === import.meta.env.VITE_DEMO_SENHA
+        ? entrar({ id: CONTAS[email], email }) : { data: {}, error: { code: "invalid_credentials" } };
     },
     async signOut() { localStorage.removeItem(SESSAO); return { error: null }; },
   },
