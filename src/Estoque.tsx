@@ -21,7 +21,7 @@ const JANELA: Record<TipoEstoque, { titulo: string; campo: string; botao: string
   entrada: { titulo: "Repor estoque", campo: "Quantas chegaram", botao: "Somar ao estoque" },
   contagem: { titulo: "Contar estoque", campo: "Quantas tem agora", botao: "Salvar quantidade" },
 };
-const ROTULO: Record<TipoEstoque, string> = { venda: "Venda", entrada: "Reposição", contagem: "Contagem" };
+const ROTULO = { venda: "Venda", entrada: "Reposição", contagem: "Contagem", estorno: "Venda apagada" };
 
 export function Estoque() {
   const [dados, setDados] = useState<EstoqueDados | null>(null);

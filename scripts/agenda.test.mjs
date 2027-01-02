@@ -206,6 +206,68 @@ test("estoque soma, tira, conta e avisa quando acaba", async () => {
   }
 });
 
+test("registro do dia e balanço fecham a conta", async () => {
+  const eq = (f, args = {}) => chamar(db, f, args, EQUIPE);
+  const hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+  const dias = n => new Date(Date.parse(hoje) + n * 864e5).toISOString().slice(0, 10);
+  const dia = dias(-10), outro = dias(-9);
+  const registrar = (tipo, item, q, d = dia) => eq("painel_registrar", { p_tipo: tipo, p_item: item, p_quantidade: q, p_dia: d });
+  const balanco = (de, ate) => eq("painel_balanco", { p_de: de, p_ate: ate });
+  const gel = await eq("painel_criar_produto", { p_nome: "Gel de teste", p_preco: 2000 });
+  const item = String(gel.id), estoque = async () => (await eq("painel_estoque")).produtos.find(p => p.id === gel.id).estoque;
+
+  await registrar("produto", item, 2); // sem controle: vende e não mexe no estoque
+  assert.equal(await estoque(), null);
+  await eq("painel_mover_estoque", { p_id: gel.id, p_tipo: "contagem", p_quantidade: 5 });
+  await registrar("produto", item, 3);
+  assert.equal(await estoque(), 2);
+  await assert.rejects(registrar("produto", item, 3), /Só tem 2/);
+  await registrar("servico", "corte", 2);
+  await registrar("servico", "barba", 1, outro);
+  await eq("painel_salvar_produto", { p_id: gel.id, p_preco: 9900, p_ativo: true }); // preço novo não muda o passado
+
+  const { servicos } = await chamar(db, "site_dados"), preco = id => servicos.find(s => s.id === id).preco;
+  const b = await balanco(dia, outro);
+  assert.deepEqual(b.itens.map(i => [i.tipo, i.nome, i.quantidade, i.total]), [
+    ["produto", "Gel de teste", 5, 10000], ["servico", servicos.find(s => s.id === "corte").nome, 2, 2 * preco("corte")],
+    ["servico", servicos.find(s => s.id === "barba").nome, 1, preco("barba")]]);
+  assert.deepEqual(b.dias, [{ dia, servicos: 2 * preco("corte"), produtos: 10000 }, { dia: outro, servicos: preco("barba"), produtos: 0 }]);
+  assert.equal((await balanco(outro, outro)).itens.length, 1);
+
+  const doDia = (await eq("painel_vendas", { p_dia: dia })).registros;
+  assert.equal(doDia.length, 3);
+  await eq("painel_remover_venda", { p_id: doDia.find(r => r.quantidade === 3).id }); // devolve ao estoque
+  assert.equal(await estoque(), 5);
+  await eq("painel_remover_venda", { p_id: doDia.find(r => r.tipo === "produto" && r.quantidade === 2).id }); // não tinha saído
+  assert.equal(await estoque(), 5);
+  await eq("painel_mover_estoque", { p_id: gel.id, p_tipo: "venda", p_quantidade: 1 }); // pela tela Estoque também entra
+  assert.ok((await eq("painel_vendas", { p_dia: hoje })).registros.some(r => r.nome === "Gel de teste" && r.total === 9900));
+  await eq("painel_remover_produto", { p_id: gel.id }); // produto apagado continua no balanço
+  assert.ok((await balanco(hoje, hoje)).itens.some(i => i.nome === "Gel de teste"));
+
+  // Horário da agenda: passado sem resposta fica pendente; concluído entra; desfeito sai.
+  const { rows: [{ id }] } = await db.query(`with a as (insert into public.agendamentos (profissional_id, nome, inicio, fim, total)
+    values ($1, 'Zé', $2::timestamptz, $2::timestamptz + interval '1 hour', 4000) returning id)
+    insert into public.agendamento_itens select id, 'corte', 'Corte antigo', 4000, 45 from a returning agendamento_id as id`, [eduardo, as(dias(-20), "23:30")]);
+  const mudar = s => eq("painel_status", { p_id: id, p_status: s }), d20 = () => balanco(dias(-20), dias(-20));
+  assert.deepEqual([(await d20()).pendentes, (await d20()).itens.length], [1, 0]);
+  assert.equal((await eq("painel_vendas", { p_dia: dias(-20) })).pendentes[0].nome, "Zé");
+  await mudar("concluido");
+  assert.deepEqual((await d20()).itens, [{ tipo: "servico", nome: "Corte antigo", quantidade: 1, total: 4000 }]);
+  assert.equal((await balanco(dias(-19), dias(-19))).itens.length, 0); // 23:30 não vira o dia
+  await mudar("faltou");
+  assert.deepEqual([(await d20()).pendentes, (await d20()).itens.length], [0, 0]);
+
+  for (const q of [0, -1, null, 10000]) await assert.rejects(registrar("servico", "corte", q), /Confira a quantidade/);
+  await assert.rejects(registrar("servico", "nada", 1), /não existe mais/);
+  await assert.rejects(registrar("servico", "corte", 1, dias(1)), /já passou/);
+  await assert.rejects(balanco(hoje, dia), /Confira o período/);
+  for (const [uid, erro] of [[null, /permission denied/], ["00000000-0000-4000-8000-000000000009", /só para a equipe/]])
+    for (const [f, a] of [["painel_vendas", { p_dia: dia }], ["painel_balanco", { p_de: dia, p_ate: dia }], ["painel_remover_venda", { p_id: 1 }],
+      ["painel_registrar", { p_tipo: "servico", p_item: "corte", p_quantidade: 1, p_dia: dia }]])
+      await assert.rejects(chamar(db, f, a, uid), erro);
+});
+
 test("painel muda preço e expediente; o passado não muda", async () => {
   const dia = proximo(2, 3);
   const a = await marcar(["bigode"], as(dia, "09:00"), "14900000008");

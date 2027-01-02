@@ -2,14 +2,16 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import { ptBR } from "react-day-picker/locale/pt-BR";
 import {
   CalendarDaysIcon, CalendarOffIcon, CalendarPlusIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon,
-  ExternalLinkIcon, LogOutIcon, MessageCircleIcon, MoreHorizontalIcon, PackageIcon, PlusIcon, SettingsIcon, Trash2Icon, UndoIcon, UserXIcon, XIcon,
+  ExternalLinkIcon, LogOutIcon, MessageCircleIcon, MoreHorizontalIcon, PackageIcon, PieChartIcon, PlusIcon, ReceiptIcon, SettingsIcon, Trash2Icon, UndoIcon, UserXIcon, XIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api, supabase, type Cliente, type Dados, type Dia, type Expediente, type ProdutoPainel, type ServicoPainel, type Status } from "./api";
+import { Balanco } from "./Balanco";
 import { Estoque } from "./Estoque";
 import { EscolherFoto } from "./Foto";
 import { Reserva } from "./Reserva";
 import { dateDia, diaDate, diaDe, diaMes, hoje, hora, NOMES, reais, rota, semana, somar, zap } from "./util";
+import { Vendas } from "./Vendas";
 import { Logo } from "@/components/logo";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -113,6 +115,8 @@ export default function Painel() {
 const TELAS = {
   agenda: { nome: "Agenda", icone: CalendarDaysIcon },
   marcar: { nome: "Novo horário", icone: CalendarPlusIcon },
+  vendas: { nome: "Vendas", icone: ReceiptIcon },
+  balanco: { nome: "Balanço", icone: PieChartIcon },
   estoque: { nome: "Estoque", icone: PackageIcon },
   ajustes: { nome: "Ajustes", icone: SettingsIcon },
 };
@@ -147,6 +151,7 @@ function Dentro({ email, sair }: { email: string; sair: () => void }) {
   const [tela, setTela] = useState<Tela>("agenda");
   const [dados, setDados] = useState<Dados | null>(null);
   const [dia, setDia] = useState(hoje());
+  const [diaVendas, setDiaVendas] = useState(hoje());
   const [erro, setErro] = useState("");
 
   const carregar = useCallback(() => api.dados().then(setDados, e => setErro(msg(e))), []);
@@ -154,7 +159,7 @@ function Dentro({ email, sair }: { email: string; sair: () => void }) {
 
   return (
     <SidebarProvider>
-      <Lateral tela={tela} ir={setTela} email={email} sair={sair} />
+      <Lateral tela={tela} ir={t => { if (t === "vendas") setDiaVendas(hoje()); setTela(t); }} email={email} sair={sair} />
       <SidebarInset>
         <header className="flex h-14 items-center gap-2 border-b px-4">
           <SidebarTrigger className="size-10" />
@@ -166,6 +171,8 @@ function Dentro({ email, sair }: { email: string; sair: () => void }) {
           : tela === "marcar" ? <Reserva equipe dados={dados} pronto={a => {
               toast.success(`${a.nome} marcado com ${a.profissional}.`); setDia(diaDe(a.inicio)); setTela("agenda");
             }} />
+          : tela === "vendas" ? <Vendas dia={diaVendas} setDia={setDiaVendas} />
+          : tela === "balanco" ? <Balanco verDia={d => { setDiaVendas(d); setTela("vendas"); }} />
           : tela === "estoque" ? <Estoque />
           : <Ajustes dados={dados} salvo={carregar} />}
         </div>

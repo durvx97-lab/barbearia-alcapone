@@ -29,6 +29,31 @@ export async function exemplos(db, fotos) {
     await db.query("select public.painel_mover_estoque($1, 'contagem', $2)", [id, tinha]);
     await db.query("select public.painel_mover_estoque($1, 'venda', $2)", [id, vendeu]);
   }
+  // Movimento inventado dos últimos 75 dias, sempre igual, para o balanço ter o que mostrar.
+  let n = 7;
+  const sorte = () => (n = (n * 16807) % 2147483647) / 2147483647;
+  const pesos = { corte: 6, cb: 4, barba: 2, cbs: 1.5, pezinho: 2, sobrancelha: 1 };
+  const { rows: servicos } = await db.query("select id, nome, preco, null::bigint as produto from public.servicos where ativo order by ordem");
+  const { rows: produtos } = await db.query("select id::text as id, nome, preco, id as produto from public.produtos order by ordem");
+  const { rows: dias } = await db.query(`
+    select to_char(h - i, 'YYYY-MM-DD') as dia, i, to_char(e.abre, 'HH24:MI') as abre
+    from (select (now() at time zone 'America/Sao_Paulo')::date as h) x, generate_series(1, 75) i
+    join public.expediente e on e.abre is not null where e.dia = extract(dow from h - i) order by i desc`);
+  const sortear = (lista, peso) => {
+    let r = sorte() * lista.reduce((s, x) => s + peso(x), 0);
+    return lista.find(x => (r -= peso(x)) < 0) ?? lista[0];
+  };
+  const vendas = [];
+  for (const { dia, i, abre } of dias) {
+    const anotar = (tipo, x, k) => vendas.push({ tipo, produto: x.produto, nome: x.nome, preco: x.preco, quando: new Date(Date.parse(`${dia}T${abre}:00-03:00`) + k * 50 * 6e4) });
+    const clientes = Math.round(5 + sorte() * 5 + (75 - i) / 25); // vem crescendo aos poucos
+    for (let k = 0; k < clientes; k++) {
+      anotar("servico", sortear(servicos, s => pesos[s.id] ?? 0.25), k);
+      if (sorte() < 0.18) anotar("produto", sortear(produtos, p => [5, 3, 2, 2][produtos.indexOf(p)] ?? 1), k);
+    }
+  }
+  await db.query(`insert into public.vendas (tipo, produto_id, nome, quantidade, preco, quando)
+    select tipo, produto, nome, 1, preco, quando from jsonb_to_recordset($1::jsonb) as v(tipo text, produto bigint, nome text, preco int, quando timestamptz)`, [JSON.stringify(vendas)]);
 }
 
 // Devolve o id da pessoa com esse e-mail já validado, criando se for a primeira vez.
