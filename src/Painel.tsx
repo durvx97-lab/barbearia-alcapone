@@ -10,7 +10,7 @@ import { Balanco } from "./Balanco";
 import { Equipe, NIVEIS } from "./Equipe";
 import { Estoque } from "./Estoque";
 import { EscolherFoto } from "./Foto";
-import { Devolucoes } from "./Pix";
+import { Devolucoes, PreviaPix } from "./Pix";
 import { Esquecidos, PerguntaQuem } from "./QuemAtendeu";
 import { Reserva } from "./Reserva";
 import { dateDia, diaDate, diaDe, diaMes, hoje, hora, NOMES, reais, rota, semana, somar, zap } from "./util";
@@ -575,7 +575,7 @@ function Ajustes({ dados, salvo }: { dados: Dados; salvo: () => void }) {
           </CardContent>
         </Card>
       </TabsContent>
-      {pix && <TabsContent value="pix">
+      {pix && <TabsContent value="pix" className="grid items-start gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader><CardTitle className="text-lg">Pix antecipado</CardTitle><CardDescription>Depois de marcar, o cliente pode pagar antes, se quiser. Quem não paga continua com o horário.</CardDescription></CardHeader>
           <CardContent>
@@ -588,6 +588,7 @@ function Ajustes({ dados, salvo }: { dados: Dados; salvo: () => void }) {
             </form>
           </CardContent>
         </Card>
+        <PreviaPix desconto={Math.min(Math.max(pix.desconto || 0, 0), 50)} />
       </TabsContent>}
     </Tabs>
   );

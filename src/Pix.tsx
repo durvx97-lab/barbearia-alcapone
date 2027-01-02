@@ -82,6 +82,20 @@ export function Pix({ a, mudou }: { a: Agendamento; mudou: (a: Agendamento) => v
   );
 }
 
+// Para o dono ver como fica. O código é fictício e não leva a lugar nenhum.
+export function PreviaPix({ desconto }: { desconto: number }) {
+  return (
+    <Card>
+      <CardHeader><CardTitle className="text-lg">Como o cliente vê</CardTitle><CardDescription>QR Code fictício, só para ver. Se alguém ler, o banco dá erro e nada é cobrado.</CardDescription></CardHeader>
+      <CardContent className="grid grid-cols-1 gap-4">
+        <div><p className="font-semibold">{desconto > 0 ? `Pague agora e ganhe ${desconto}% de desconto` : "Quer deixar pago?"}</p>
+          <p className="text-lg tabular-nums">{desconto > 0 && <s className="mr-2 text-base text-muted-foreground">{reais(4000)}</s>}<strong>{reais(4000 - Math.round(40 * desconto))}</strong> no Pix</p></div>
+        <Qr texto="EXEMPLO-FICTICIO-NAO-PAGUE-BARBEARIA-ALCAPONE" />
+      </CardContent>
+    </Card>
+  );
+}
+
 // Para gerente e dono: pagamentos de horários cancelados. A devolução é feita no aplicativo do provedor.
 export function Devolucoes({ versao }: { versao: number }) {
   const [lista, setLista] = useState<Devolucao[]>([]);
