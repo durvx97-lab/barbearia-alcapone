@@ -60,7 +60,7 @@ export default function Painel() {
     setEmail(data.session.user.email ?? "");
     try {
       if (await api.ehEquipe()) {
-        setNivel(await api.nivel().catch(() => 3 as const)); // TEMPORARIO: banco ainda sem níveis
+        setNivel(await api.nivel());
         setAcesso("dentro");
       }
       else if (DEMO) { await supabase.auth.signOut(); setAcesso("fora"); }
