@@ -18,7 +18,7 @@ export type EstoqueDados = {
 export type TipoVenda = "servico" | "produto";
 // id nulo = veio de um horário concluído na agenda
 export type Registro = { id: number | null; profissional_id: string | null; tipo: TipoVenda; nome: string; cliente: string | null; quantidade: number; preco: number; desconto: number; total: number; quando: string };
-export type VendasDia = { registros: Registro[]; pendentes: { id: string; profissional_id: string; nome: string; inicio: string; total: number; servicos: string }[] };
+export type VendasDia = { registros: Registro[] };
 export type LinhaBalanco = { dia: string; profissional_id: string | null; tipo: TipoVenda; nome: string; quantidade: number; total: number };
 // pendentes: o profissional de cada horário que passou sem ser concluído
 export type Balanco = { linhas: LinhaBalanco[]; pendentes: string[] };
@@ -36,7 +36,9 @@ export type Agendamento = {
 export type Cliente = {
   id: string; profissional_id: string; nome: string; telefone: string | null;
   inicio: string; fim: string; total: number; status: Status; servicos: string;
+  tanto_faz: boolean; atendido_por: string | null;
 };
+export type Esquecido = { id: string; profissional_id: string; tanto_faz: boolean; nome: string; inicio: string; total: number; servicos: string };
 export type Bloqueio = { id: string; profissional_id: string | null; inicio: string; fim: string; motivo: string };
 export type Dia = { agendamentos: Cliente[]; bloqueios: Bloqueio[] };
 
@@ -100,7 +102,9 @@ export const api = {
   salvarAcesso: (email: string, nivel: Nivel) => chamar<void>("painel_salvar_acesso", { p_email: email, p_nivel: nivel }),
   removerAcesso: (id: string) => chamar<void>("painel_remover_acesso", { p_id: id }),
   dia: (dia: string) => chamar<Dia>("painel_dia", { p_dia: dia }),
-  status: (id: string, status: Status) => chamar<void>("painel_status", { p_id: id, p_status: status }),
+  esquecidos: () => chamar<Esquecido[]>("painel_esquecidos"),
+  concluir: (id: string, profissional: string) => chamar<void>("painel_concluir", { p_id: id, p_profissional: profissional }),
+  status: (id: string, status: Exclude<Status, "concluido">) => chamar<void>("painel_status", { p_id: id, p_status: status }),
   bloquear: (dia: string, de: string | null, ate: string | null, profissional: string | null, motivo: string) =>
     chamar<number>("painel_bloquear", { p_dia: dia, p_de: de, p_ate: ate, p_profissional: profissional, p_motivo: motivo }),
   desbloquear: (id: string) => chamar<void>("painel_desbloquear", { p_id: id }),

@@ -49,6 +49,14 @@ export async function exemplos(db, fotos) {
     from (select (now() at time zone 'America/Sao_Paulo')::date as h) x, generate_series(1, 75) i
     join public.expediente e on e.abre is not null where e.dia = extract(dow from h - i) order by i desc`);
   const { rows: [um, dois] } = await db.query("select id from public.profissionais order by ordem");
+  // Dois clientes do último dia aberto que ninguém disse quem atendeu, para mostrar o aviso.
+  const ultimo = dias.at(-1).dia;
+  for (const [hora, prof, nome, tanto, servico] of [["15:00", um.id, "Pedro Ramos", true, "corte"], ["16:00", dois.id, "André Dias", false, "cb"]])
+    await db.query(`with s as (select * from public.servicos where id = $6),
+      a as (insert into public.agendamentos (profissional_id, tanto_faz, nome, inicio, fim, total)
+        select $1, $2, $3, ($4::date + $5::time) at time zone 'America/Sao_Paulo', ($4::date + $5::time) at time zone 'America/Sao_Paulo' + make_interval(mins => s.minutos), s.preco from s returning id)
+      insert into public.agendamento_itens (agendamento_id, servico_id, nome, preco, minutos) select a.id, s.id, s.nome, s.preco, s.minutos from a, s`,
+      [prof, tanto, nome, ultimo, hora, servico]);
   const sortear = (lista, peso) => {
     let r = sorte() * lista.reduce((s, x) => s + peso(x), 0);
     return lista.find(x => (r -= peso(x)) < 0) ?? lista[0];

@@ -93,8 +93,8 @@ export function Balanco({ dados: cadastro, prof, setProf, verDia }: { dados: Dad
       {erro && <FieldError>{erro}</FieldError>}
       {!dados ? !erro && <Skeleton className="h-96 w-full" /> : <>
         {pendentes > 0 && <Alert><AlertDescription className="flex flex-wrap items-center gap-3">
-          <span className="flex-1">{pendentes === 1 ? "1 horário já passou e não foi concluído. Ele ainda não entra" : `${pendentes} horários já passaram e não foram concluídos. Eles ainda não entram`} nesta conta.</span>
-          {modo === "dia" && <Button variant="outline" className="h-10" onClick={() => verDia(de)}>Resolver</Button>}
+          <span className="flex-1">{pendentes === 1 ? "Falta dizer quem atendeu 1 cliente. Ele ainda não entra" : `Falta dizer quem atendeu ${pendentes} clientes. Eles ainda não entram`} nesta conta.</span>
+          {<Button variant="outline" className="h-10" onClick={() => verDia(de)}>Resolver</Button>}
         </AlertDescription></Alert>}
         {item === "todos" ? <>
           <div className="grid gap-4 md:grid-cols-3">

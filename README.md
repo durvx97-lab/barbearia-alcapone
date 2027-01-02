@@ -89,7 +89,7 @@ As tabelas são fechadas. O app deve chamar as mesmas funções que o site, com 
 - Sem login: `site_dados`, `produtos_fotos`, `horarios_livres`, `ver_agendamento`, `cancelar_agendamento`
 - Cliente com e-mail validado (`signInWithOtp` e `verifyOtp`): `agendar`, `meus_horarios`
 - Equipe (após login, conforme o nível): `eh_equipe`, `meu_nivel`, `painel_equipe`,
-  `painel_salvar_acesso`, `painel_remover_acesso`, `painel_editar_venda`, `painel_dia`, `painel_status`, `painel_bloquear`,
+  `painel_salvar_acesso`, `painel_remover_acesso`, `painel_editar_venda`, `painel_dia`, `painel_concluir`, `painel_esquecidos`, `painel_status`, `painel_bloquear`,
   `painel_desbloquear`, `painel_servicos`, `painel_salvar_servico`, `painel_criar_servico`,
   `painel_remover_servico`, `painel_produtos`, `painel_criar_produto`, `painel_salvar_produto`,
   `painel_remover_produto`, `painel_foto_produto`, `painel_estoque`, `painel_mover_estoque`,

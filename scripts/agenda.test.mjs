@@ -268,7 +268,7 @@ test("registro do dia e balanço fecham a conta", async () => {
   const mudar = s => eq("painel_status", { p_id: id, p_status: s }), d20 = () => balanco(dias(-20), dias(-20));
   assert.deepEqual([(await d20()).pendentes, (await d20()).itens.length], [[eduardo], 0]);
   assert.equal((await eq("painel_vendas", { p_dia: dias(-20) })).pendentes[0].nome, "Zé");
-  await mudar("concluido");
+  await eq("painel_concluir", { p_id: id, p_profissional: eduardo });
   assert.deepEqual((await d20()).itens, [{ tipo: "servico", nome: "Corte antigo", quantidade: 1, total: 4000 }]);
   assert.equal((await balanco(dias(-19), dias(-19))).itens.length, 0); // 23:30 não vira o dia
   await mudar("faltou");
@@ -358,7 +358,9 @@ test("cada nível só faz o que pode", async () => {
   const { rows: [a] } = await db.query(`insert into public.agendamentos (profissional_id, nome, inicio, fim, total)
     values ($1, 'Zé', $2::timestamptz, $2::timestamptz + interval '1 hour', 1) returning id`, [eduardo, as(dia, "10:00")]);
   const mudar = (s, uid) => chamar(db, "painel_status", { p_id: a.id, p_status: s }, uid);
-  await mudar("faltou", func); await mudar("concluido", func);
+  await mudar("faltou", func); await chamar(db, "painel_concluir", { p_id: a.id, p_profissional: eduardo }, func);
+  await assert.rejects(chamar(db, "painel_concluir", { p_id: a.id, p_profissional: felipinho }, func), /gerente ou dono/);
+  await chamar(db, "painel_concluir", { p_id: a.id, p_profissional: felipinho }, gerente);
   await assert.rejects(mudar("confirmado", func), /gerente ou dono/);
   await mudar("cancelado", gerente);
 
@@ -375,6 +377,43 @@ test("cada nível só faz o que pode", async () => {
   await assert.rejects(chamar(db, "painel_registrar", venda, func), /só para a equipe/);
   await dono("painel_remover_acesso", { p_id: gerente });
   for (const f of ["meu_nivel", "painel_equipe"]) await assert.rejects(chamar(db, f), /permission denied/);
+});
+
+test("ninguém conclui sem dizer quem atendeu", async () => {
+  const eq = (f, args = {}) => chamar(db, f, args, EQUIPE);
+  const dia = proximo(3, 5); // depois volta 63 dias: de 22 a 28 dias atrás, que nenhum outro teste usa
+  const marca = async (tel, prof, hora) => {
+    await marcar(["corte"], as(dia, hora), tel, prof);
+    return (await eq("painel_dia", { p_dia: dia })).agendamentos.find(a => a.telefone === tel.replace(/\D/g, ""));
+  };
+  const livre = await marca("(14) 97777-0001", undefined, "10:00"), escolheu = await marca("(14) 97777-0002", felipinho, "14:00");
+  assert.deepEqual([livre.tanto_faz, escolheu.tanto_faz, livre.atendido_por], [true, false, null]);
+  assert.ok(livre.profissional_id);
+
+  await assert.rejects(eq("painel_status", { p_id: livre.id, p_status: "concluido" }), /Diga quem atendeu/);
+  for (const ruim of [null, EQUIPE]) await assert.rejects(eq("painel_concluir", { p_id: livre.id, p_profissional: ruim }), /Diga quem atendeu/);
+  await assert.rejects(eq("painel_concluir", { p_id: EQUIPE, p_profissional: eduardo }), /não existe mais/);
+
+  // passou e ninguém disse: entra no aviso; com um toque sai do aviso e conta para quem fez
+  const esquecidos = async () => (await eq("painel_esquecidos")).filter(e => [livre.id, escolheu.id].includes(e.id)).map(e => e.id);
+  assert.deepEqual(await esquecidos(), []); // ainda não aconteceu
+  await db.query("update public.agendamentos set inicio = inicio - interval '63 days', fim = fim - interval '63 days' where id = any($1)", [[livre.id, escolheu.id]]);
+  assert.deepEqual(await esquecidos(), [livre.id, escolheu.id]);
+  const outro = livre.profissional_id === eduardo ? felipinho : eduardo;
+  await eq("painel_concluir", { p_id: livre.id, p_profissional: outro });
+  await eq("painel_status", { p_id: escolheu.id, p_status: "faltou" });
+  assert.deepEqual(await esquecidos(), []);
+  const passado = new Date(Date.parse(dia) - 63 * 864e5).toISOString().slice(0, 10);
+  const linhas = async () => (await eq("painel_balanco", { p_de: passado, p_ate: passado })).linhas.map(l => l.profissional_id);
+  assert.deepEqual(await linhas(), [outro]);
+  assert.equal((await eq("painel_vendas", { p_dia: passado })).registros[0].profissional_id, outro);
+  await eq("painel_status", { p_id: livre.id, p_status: "confirmado" }); // desfazer volta a perguntar
+  assert.deepEqual([await esquecidos(), await linhas()], [[livre.id], []]);
+  for (const [f, a] of [["painel_esquecidos", {}], ["painel_concluir", { p_id: livre.id, p_profissional: eduardo }]]) {
+    await assert.rejects(chamar(db, f, a), /permission denied/);
+    await assert.rejects(chamar(db, f, a, "00000000-0000-4000-8000-000000000009"), /só para a equipe/);
+  }
+  await eq("painel_status", { p_id: livre.id, p_status: "cancelado" });
 });
 
 test("painel muda preço e expediente; o passado não muda", async () => {

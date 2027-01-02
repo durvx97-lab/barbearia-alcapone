@@ -5,11 +5,12 @@ import {
   ExternalLinkIcon, LogOutIcon, MessageCircleIcon, MoreHorizontalIcon, PackageIcon, PieChartIcon, PlusIcon, ReceiptIcon, SettingsIcon, Trash2Icon, UndoIcon, UsersIcon, UserXIcon, XIcon,
 } from "lucide-react";
 import { toast } from "sonner";
-import { api, supabase, type Cliente, type Dados, type Dia, type Expediente, type Nivel, type ProdutoPainel, type ServicoPainel, type Status } from "./api";
+import { api, supabase, type Cliente, type Dados, type Dia, type Esquecido, type Expediente, type Nivel, type ProdutoPainel, type ServicoPainel, type Status } from "./api";
 import { Balanco } from "./Balanco";
 import { Equipe, NIVEIS } from "./Equipe";
 import { Estoque } from "./Estoque";
 import { EscolherFoto } from "./Foto";
+import { Esquecidos, PerguntaQuem } from "./QuemAtendeu";
 import { Reserva } from "./Reserva";
 import { dateDia, diaDate, diaDe, diaMes, hoje, hora, NOMES, reais, rota, semana, somar, zap } from "./util";
 import { Vendas } from "./Vendas";
@@ -132,7 +133,7 @@ const TELAS = {
 };
 type Tela = keyof typeof TELAS;
 
-function Lateral({ tela, nivel, ir, email, sair }: { tela: Tela; nivel: Nivel; ir: (t: Tela) => void; email: string; sair: () => void }) {
+function Lateral({ tela, avisos, nivel, ir, email, sair }: { tela: Tela; avisos: number; nivel: Nivel; ir: (t: Tela) => void; email: string; sair: () => void }) {
   const { setOpenMobile } = useSidebar();
   return (
     <Sidebar>
@@ -144,7 +145,8 @@ function Lateral({ tela, nivel, ir, email, sair }: { tela: Tela; nivel: Nivel; i
           {(Object.keys(TELAS) as Tela[]).filter(t => TELAS[t].nivel <= nivel).map(t => {
             const { nome, icone: Icone } = TELAS[t];
             return <SidebarMenuItem key={t}>
-              <SidebarMenuButton size="lg" className="h-11 text-base" isActive={t === tela} onClick={() => { ir(t); setOpenMobile(false); }}><Icone />{nome}</SidebarMenuButton>
+              <SidebarMenuButton size="lg" className="h-11 text-base" isActive={t === tela} onClick={() => { ir(t); setOpenMobile(false); }}><Icone />{nome}
+                {t === "agenda" && avisos > 0 && <Badge className="ml-auto bg-amber-400 text-black" aria-label={`${avisos} sem dizer quem atendeu`}>{avisos}</Badge>}</SidebarMenuButton>
             </SidebarMenuItem>;
           })}
         </SidebarMenu></SidebarGroupContent></SidebarGroup>
@@ -165,12 +167,23 @@ function Dentro({ email, nivel, sair }: { email: string; nivel: Nivel; sair: () 
   const [diaVendas, setDiaVendas] = useState(hoje());
   const [erro, setErro] = useState("");
 
+  const [esquecidos, setEsquecidos] = useState<Esquecido[]>([]);
+  const [versao, setVersao] = useState(0); // muda quando alguém diz quem atendeu
+
   const carregar = useCallback(() => api.dados().then(setDados, e => setErro(msg(e))), []);
   useEffect(() => { carregar(); }, [carregar]);
+  // O aviso aparece sozinho pouco depois de cada horário acabar.
+  const lembrar = useCallback(() => api.esquecidos().then(setEsquecidos, () => {}), []);
+  useEffect(() => {
+    lembrar();
+    const t = setInterval(lembrar, 60000);
+    return () => clearInterval(t);
+  }, [lembrar, tela, versao]);
+  const aviso = dados && <Esquecidos lista={esquecidos} dados={dados} feito={() => setVersao(v => v + 1)} />;
 
   return (
     <SidebarProvider>
-      <Lateral tela={tela} nivel={nivel} ir={t => { if (t === "vendas") setDiaVendas(hoje()); setTela(t); }} email={email} sair={sair} />
+      <Lateral tela={tela} avisos={esquecidos.length} nivel={nivel} ir={t => { if (t === "vendas") setDiaVendas(hoje()); setTela(t); }} email={email} sair={sair} />
       <SidebarInset>
         <header className="flex h-14 items-center gap-2 border-b px-4">
           <SidebarTrigger className="size-10" />
@@ -178,11 +191,11 @@ function Dentro({ email, nivel, sair }: { email: string; nivel: Nivel; sair: () 
         </header>
         <div className="mx-auto w-full max-w-6xl p-4 md:p-6">
           {!dados ? erro ? <FieldError>{erro}</FieldError> : <Skeleton className="h-96 w-full" />
-          : tela === "agenda" ? <Agenda nivel={nivel} dados={dados} dia={dia} setDia={setDia} />
+          : tela === "agenda" ? <Agenda aviso={aviso} versaoAviso={versao} mudou={lembrar} nivel={nivel} dados={dados} dia={dia} setDia={setDia} />
           : tela === "marcar" ? <Reserva equipe dados={dados} pronto={a => {
               toast.success(`${a.nome} marcado com ${a.profissional}.`); setDia(diaDe(a.inicio)); setTela("agenda");
             }} />
-          : tela === "vendas" ? <Vendas nivel={nivel} dados={dados} prof={prof} setProf={setProf} dia={diaVendas} setDia={setDiaVendas} />
+          : tela === "vendas" ? <Vendas aviso={aviso} versaoAviso={versao} nivel={nivel} dados={dados} prof={prof} setProf={setProf} dia={diaVendas} setDia={setDiaVendas} />
           : tela === "balanco" ? <Balanco dados={dados} prof={prof} setProf={setProf} verDia={d => { setDiaVendas(d); setTela("vendas"); }} />
           : tela === "estoque" ? <Estoque />
           : tela === "equipe" ? <Equipe />
@@ -193,7 +206,7 @@ function Dentro({ email, nivel, sair }: { email: string; nivel: Nivel; sair: () 
   );
 }
 
-function Agenda({ nivel, dados, dia, setDia }: { nivel: Nivel; dados: Dados; dia: string; setDia: (d: string) => void }) {
+function Agenda({ aviso, versaoAviso, mudou, nivel, dados, dia, setDia }: { aviso: ReactNode; versaoAviso: number; mudou: () => void; nivel: Nivel; dados: Dados; dia: string; setDia: (d: string) => void }) {
   const [lista, setLista] = useState<Dia | null>(null);
   const [erro, setErro] = useState("");
   const [versao, setVersao] = useState(0);
@@ -208,11 +221,11 @@ function Agenda({ nivel, dados, dia, setDia }: { nivel: Nivel; dados: Dados; dia
     buscar();
     const t = setInterval(buscar, 30000); // horários novos do site aparecem sozinhos
     return () => { vale = false; clearInterval(t); };
-  }, [dia, versao]);
+  }, [dia, versao, versaoAviso]);
 
   async function fazer(acao: () => Promise<unknown>, feito: string) {
     try { await acao(); toast.success(feito); } catch (e) { toast.error(msg(e)); }
-    atualizar();
+    atualizar(); mudou();
   }
 
   const valem = lista?.agendamentos.filter(a => a.status === "confirmado" || a.status === "concluido") ?? [];
@@ -238,6 +251,7 @@ function Agenda({ nivel, dados, dia, setDia }: { nivel: Nivel; dados: Dados; dia
         {dia !== hoje() && <Button variant="ghost" className="h-10" onClick={() => setDia(hoje())}>Hoje</Button>}
         <Folga dados={dados} dia={dia} salvo={atualizar} />
       </div>
+      {aviso}
       {erro && <FieldError>{erro}</FieldError>}
       {!lista ? !erro && <Skeleton className="h-80 w-full" /> : <>
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
@@ -266,7 +280,7 @@ function Agenda({ nivel, dados, dia, setDia }: { nivel: Nivel; dados: Dados; dia
                     </div>
                     <Button variant="outline" onClick={() => fazer(() => api.desbloquear(b.id), "Folga removida.")}>Tirar</Button>
                   </div>))}
-                {meus.map(a => <Atendimento key={a.id} a={a} desfaz={nivel >= 2 || a.status !== "concluido"} mudar={(s, t) => fazer(() => api.status(a.id, s), t)} />)}
+                {meus.map(a => <Atendimento key={a.id} a={a} dados={dados} concluir={(p, nome) => fazer(() => api.concluir(a.id, p), `Atendido por ${nome}.`)} desfaz={nivel >= 2 || a.status !== "concluido"} mudar={(s, t) => fazer(() => api.status(a.id, s), t)} />)}
                 {!meus.length && !folgas.length && <p className="rounded-lg border border-dashed p-6 text-center text-muted-foreground">Ninguém marcado.</p>}
               </CardContent>
             </Card>;
@@ -279,7 +293,11 @@ function Agenda({ nivel, dados, dia, setDia }: { nivel: Nivel; dados: Dados; dia
 
 const ROTULO: Record<Status, string> = { confirmado: "Marcado", concluido: "Concluído", faltou: "Faltou", cancelado: "Cancelado" };
 
-function Atendimento({ a, desfaz, mudar }: { a: Cliente; desfaz: boolean; mudar: (s: Status, texto: string) => void }) {
+function Atendimento({ a, dados, desfaz, concluir, mudar }: {
+  a: Cliente; dados: Dados; desfaz: boolean; concluir: (profissional: string, nome: string) => void; mudar: (s: Exclude<Status, "concluido">, texto: string) => void;
+}) {
+  const [pergunta, setPergunta] = useState(false);
+  const nomeDe = (id: string | null) => dados.profissionais.find(p => p.id === id)?.nome ?? "outro profissional";
   const [certeza, setCerteza] = useState(false);
   const marcado = a.status === "confirmado";
   return (
@@ -289,9 +307,11 @@ function Atendimento({ a, desfaz, mudar }: { a: Cliente; desfaz: boolean; mudar:
         <p className={`font-medium wrap-anywhere ${a.status === "cancelado" ? "line-through" : ""}`}>{a.nome}</p>
         <p className="text-sm text-muted-foreground">{a.servicos}</p>
         <div className="flex flex-wrap items-center gap-2 text-sm"><span className="tabular-nums">{reais(a.total)}</span>
-          {!marcado && <Badge variant={a.status === "faltou" ? "destructive" : "secondary"}>{ROTULO[a.status]}</Badge>}</div>
+          {!marcado && <Badge variant={a.status === "faltou" ? "destructive" : "secondary"}>{ROTULO[a.status]}</Badge>}
+          {marcado && a.tanto_faz && <Badge variant="outline">Cliente não escolheu</Badge>}
+          {a.atendido_por && a.atendido_por !== a.profissional_id && <span className="text-muted-foreground">Atendido por {nomeDe(a.atendido_por)}</span>}</div>
       </div>
-      {marcado && <Button variant="outline" className="size-10" aria-label={`Concluir ${a.nome}`} title="Concluir" onClick={() => mudar("concluido", "Atendimento concluído.")}><CheckIcon /></Button>}
+      {marcado && <Button variant="outline" className="size-10" aria-label={`Concluir ${a.nome}`} title="Concluir" onClick={() => setPergunta(true)}><CheckIcon /></Button>}
       {(a.telefone || desfaz) && <DropdownMenu>
         <DropdownMenuTrigger asChild><Button variant="ghost" className="size-10" aria-label={`Opções de ${a.nome}`}><MoreHorizontalIcon /></Button></DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-52 *:min-h-10">
@@ -300,9 +320,12 @@ function Atendimento({ a, desfaz, mudar }: { a: Cliente; desfaz: boolean; mudar:
           {marcado ? <>
             <DropdownMenuItem onSelect={() => mudar("faltou", "Falta registrada.")}><UserXIcon />Cliente faltou</DropdownMenuItem>
             <DropdownMenuItem variant="destructive" onSelect={() => setCerteza(true)}><XIcon />Cancelar horário</DropdownMenuItem>
-          </> : desfaz && <DropdownMenuItem onSelect={() => mudar("confirmado", "Voltou para marcado.")}><UndoIcon />Voltar para marcado</DropdownMenuItem>}
+          </> : desfaz && <>
+            {a.status === "concluido" && <DropdownMenuItem onSelect={() => setPergunta(true)}><UsersIcon />Mudar quem atendeu</DropdownMenuItem>}
+            <DropdownMenuItem onSelect={() => mudar("confirmado", "Voltou para marcado.")}><UndoIcon />Voltar para marcado</DropdownMenuItem></>}
         </DropdownMenuContent>
       </DropdownMenu>}
+      <PerguntaQuem nome={a.nome} sugerido={a.atendido_por ?? (a.tanto_faz ? null : a.profissional_id)} dados={dados} aberto={pergunta} fechar={() => setPergunta(false)} escolher={p => concluir(p, nomeDe(p))} />
       <AlertDialog open={certeza} onOpenChange={setCerteza}>
         <AlertDialogContent>
           <AlertDialogHeader>

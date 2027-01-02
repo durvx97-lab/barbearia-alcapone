@@ -56,7 +56,7 @@ export function Numero({ titulo, valor, nota, className }: { titulo: string; val
   );
 }
 
-export function Vendas({ nivel, dados: cadastro, prof, setProf, dia, setDia }: { nivel: Nivel; dados: Dados; prof: string; setProf: (p: string) => void; dia: string; setDia: (d: string) => void }) {
+export function Vendas({ aviso, versaoAviso, nivel, dados: cadastro, prof, setProf, dia, setDia }: { aviso: ReactNode; versaoAviso: number; nivel: Nivel; dados: Dados; prof: string; setProf: (p: string) => void; dia: string; setDia: (d: string) => void }) {
   const [dados, setDados] = useState<VendasDia | null>(null);
   const [erro, setErro] = useState("");
   const [apagar, setApagar] = useState<Registro | null>(null);
@@ -70,13 +70,13 @@ export function Vendas({ nivel, dados: cadastro, prof, setProf, dia, setDia }: {
     let vale = true;
     api.vendas(dia).then(d => { if (vale) { setDados(d); setErro(""); } }, e => { if (vale) setErro(msg(e)); });
     return () => { vale = false; };
-  }, [dia, versao]);
+  }, [dia, versao, versaoAviso]);
 
   async function fazer(acao: () => Promise<unknown>, feito: string) {
     try { await acao(); toast.success(feito); } catch (e) { toast.error(msg(e)); }
     atualizar();
   }
-  const registros = dados?.registros.filter(r => doProfissional(prof, r)) ?? [], pendentes = dados?.pendentes.filter(p => doProfissional(prof, p)) ?? [];
+  const registros = dados?.registros.filter(r => doProfissional(prof, r)) ?? [];
   const soma = (t: TipoVenda) => registros.filter(r => r.tipo === t).reduce((s, r) => s + r.total, 0);
 
   return (
@@ -85,6 +85,7 @@ export function Vendas({ nivel, dados: cadastro, prof, setProf, dia, setDia }: {
         <div className="max-sm:w-full max-sm:*:w-full"><EscolherProfissional dados={cadastro} prof={prof} setProf={setProf} /></div>
         <Registrar desconta={edita} dados={cadastro} prof={prof} dia={dia} pronto={atualizar} />
       </Navegar>
+      {aviso}
       {erro && <FieldError>{erro}</FieldError>}
       {!dados ? !erro && <Skeleton className="h-80 w-full" /> : <>
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
@@ -92,19 +93,6 @@ export function Vendas({ nivel, dados: cadastro, prof, setProf, dia, setDia }: {
           <Numero titulo="Serviços" valor={reais(soma("servico"))} />
           <Numero titulo="Produtos" valor={reais(soma("produto"))} />
         </div>
-        {pendentes.length > 0 && <Card>
-          <CardHeader><CardTitle className="text-lg">Foram atendidos?</CardTitle>
-            <CardDescription>Estes horários já passaram. Só entram na conta quando você conclui.</CardDescription></CardHeader>
-          <CardContent className="grid divide-y">
-            {pendentes.map(p => (
-              <div key={p.id} className="flex flex-wrap items-center gap-3 py-3">
-                <div className="min-w-40 flex-1"><p className="font-medium wrap-anywhere">{p.nome}</p>
-                  <p className="text-sm text-muted-foreground">{hora(p.inicio)}, {p.servicos}, {reais(p.total)}, com {nomeProfissional(cadastro, p.profissional_id)}</p></div>
-                <div className="flex gap-2 max-sm:w-full max-sm:*:flex-1"><Button variant="outline" className="h-10" aria-label={`Concluir ${p.nome}`} onClick={() => fazer(() => api.status(p.id, "concluido"), "Atendimento concluído.")}>Concluir</Button>
-                <Button variant="ghost" className="h-10" aria-label={`${p.nome} faltou`} onClick={() => fazer(() => api.status(p.id, "faltou"), "Falta registrada.")}>Faltou</Button></div>
-              </div>))}
-          </CardContent>
-        </Card>}
         <Card>
           <CardHeader><CardTitle className="text-lg">Registros do dia</CardTitle>
             <CardDescription>Horário concluído na agenda entra aqui sozinho.{!edita && " Errou? Peça a correção ao gerente ou ao dono."}</CardDescription></CardHeader>
