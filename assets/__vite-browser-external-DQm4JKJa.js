@@ -1,0 +1,1 @@
+import{d as e}from"./trabalhador-D3rV0v6b.js";var t=/* @__PURE__ */ e(((e,t)=>{t.exports={}}));export default t();export{t};
