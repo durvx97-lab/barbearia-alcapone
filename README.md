@@ -80,6 +80,6 @@ As tabelas são fechadas. O app deve chamar as mesmas funções que o site, com 
 - Equipe (após login): `eh_equipe`, `painel_dia`, `painel_status`, `painel_bloquear`,
   `painel_desbloquear`, `painel_servicos`, `painel_salvar_servico`, `painel_criar_servico`,
   `painel_remover_servico`, `painel_produtos`, `painel_criar_produto`, `painel_salvar_produto`,
-  `painel_remover_produto`, `painel_foto_produto`, `painel_salvar_expediente`
+  `painel_remover_produto`, `painel_foto_produto`, `painel_estoque`, `painel_mover_estoque`, `painel_salvar_expediente`
 
 Os parâmetros estão em `src/api.ts`. Preços em centavos.

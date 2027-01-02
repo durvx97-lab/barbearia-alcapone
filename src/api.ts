@@ -6,8 +6,15 @@ import { criarDemo } from "./demo/supabase";
 
 export type Servico = { id: string; grupo: string; nome: string; preco: number; minutos: number; partes: string[] | null };
 export type ServicoPainel = Servico & { ativo: boolean };
-export type Produto = { id: number; nome: string; preco: number };
+export type Produto = { id: number; nome: string; preco: number; esgotado?: boolean };
 export type ProdutoPainel = Produto & { ativo: boolean; imagem?: string | null };
+export type TipoEstoque = "entrada" | "venda" | "contagem";
+// estoque nulo = quantidade não controlada
+export type ItemEstoque = { id: number; nome: string; estoque: number | null; imagem: string | null };
+export type EstoqueDados = {
+  produtos: ItemEstoque[];
+  movimentos: { id: number; nome: string; tipo: TipoEstoque; quantidade: number; saldo: number; quando: string }[];
+};
 export type Profissional = { id: string; nome: string };
 export type Expediente = { dia: number; abre: string | null; fecha: string | null };
 export type Dados = { servicos: Servico[]; produtos: Produto[]; profissionais: Profissional[]; expediente: Expediente[] };
@@ -94,6 +101,9 @@ export const api = {
   salvarProduto: (p: ProdutoPainel) => chamar<void>("painel_salvar_produto", { p_id: p.id, p_preco: p.preco, p_ativo: p.ativo }),
   fotoProduto: (id: number, imagem: string | null) => chamar<void>("painel_foto_produto", { p_id: id, p_imagem: imagem }),
   removerProduto: (id: number) => chamar<void>("painel_remover_produto", { p_id: id }),
+  estoque: () => chamar<EstoqueDados>("painel_estoque"),
+  moverEstoque: (id: number, tipo: TipoEstoque, quantidade: number | null) =>
+    chamar<number | null>("painel_mover_estoque", { p_id: id, p_tipo: tipo, p_quantidade: quantidade }),
   salvarExpediente: (e: Expediente) =>
     chamar<void>("painel_salvar_expediente", { p_dia: e.dia, p_abre: e.abre, p_fecha: e.fecha }),
 };

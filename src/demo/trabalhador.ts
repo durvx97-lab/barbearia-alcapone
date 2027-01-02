@@ -3,9 +3,13 @@ import { PGlite } from "@electric-sql/pglite";
 import { btree_gist } from "@electric-sql/pglite/contrib/btree_gist";
 import { worker } from "@electric-sql/pglite/worker";
 // @ts-ignore arquivo .mjs sem tipos
-import { preparar } from "../../scripts/base.mjs";
+import { exemplos, preparar } from "../../scripts/base.mjs";
 
 const migracoes = import.meta.glob("../../supabase/migrations/*.sql", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+
+// Desenhos só para apresentar; o dono troca pelas fotos dele no painel.
+const fotos = Object.fromEntries(Object.entries(import.meta.glob("./fotos/*.jpg", { query: "?inline", import: "default", eager: true }) as Record<string, string>)
+  .map(([k, v]) => [k.split("/").pop()!.replace(".jpg", ""), v]));
 
 // Clientes inventados, para a agenda não abrir vazia. Sem telefone de propósito.
 const EXEMPLOS = [
@@ -47,6 +51,7 @@ worker({
     const { rows } = await db.query<{ ok: boolean }>("select to_regclass('public.equipe') is not null as ok");
     if (!rows[0].ok) await db.transaction(async tx => {
       await preparar(tx, Object.keys(migracoes).sort().map(k => migracoes[k]));
+      await exemplos(tx, fotos);
     });
     await semear(db);
     return db;

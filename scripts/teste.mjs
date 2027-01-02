@@ -1,11 +1,17 @@
 // npm run teste: abre o site com um banco em memória, sem precisar do Supabase.
 // Só aceita conexões deste computador. Tudo some ao fechar.
+import { readFile } from "node:fs/promises";
 import { createServer as http } from "node:http";
 import { createServer, loadEnv } from "vite";
 import { chamar, criarBanco, criarCliente, EQUIPE } from "./banco.mjs";
+import { exemplos } from "./base.mjs";
 
 const env = loadEnv("teste", process.cwd(), "");
 const db = await criarBanco();
+const fotos = {};
+for (const n of ["pomada-caramelo", "pomada-efeito-seco", "pomada-matte", "shampoo-arsenal-da-barba"])
+  fotos[n] = "data:image/jpeg;base64," + (await readFile(new URL(`../src/demo/fotos/${n}.jpg`, import.meta.url), "base64"));
+await db.transaction(tx => exemplos(tx, fotos));
 const b64 = o => Buffer.from(JSON.stringify(o)).toString("base64url");
 const validade = Math.floor(Date.now() / 1000) + 86400;
 const pessoas = new Map(); // token -> pessoa logada

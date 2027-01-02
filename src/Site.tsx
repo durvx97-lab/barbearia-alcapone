@@ -112,7 +112,8 @@ export function Site() {
                 <CardHeader><CardTitle>{p.nome}</CardTitle></CardHeader>
                 <CardContent className="mt-auto flex items-center justify-between">
                   <span className="text-2xl font-semibold tabular-nums">{reais(p.preco)}</span>
-                  <Button variant="outline" className="h-10" asChild><a href={zap(`Olá! Quero reservar: ${p.nome} (${reais(p.preco)}).`)} {...fora}>Reservar</a></Button>
+                  {p.esgotado ? <Badge variant="secondary" className="h-7 px-3 text-sm">Esgotado</Badge>
+                    : <Button variant="outline" className="h-10" asChild><a href={zap(`Olá! Quero reservar: ${p.nome} (${reais(p.preco)}).`)} {...fora}>Reservar</a></Button>}
                 </CardContent>
               </Card>
             ))}</div> : espera}

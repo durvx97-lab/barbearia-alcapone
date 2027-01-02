@@ -177,6 +177,35 @@ test("foto do produto é opcional e conferida", async () => {
   assert.deepEqual(await chamar(db, "produtos_fotos"), {});
 });
 
+test("estoque soma, tira, conta e avisa quando acaba", async () => {
+  const mover = (tipo, q, uid = EQUIPE, alvo = id) => chamar(db, "painel_mover_estoque", { p_id: alvo, p_tipo: tipo, p_quantidade: q }, uid);
+  const noSite = async () => (await chamar(db, "site_dados")).produtos[0];
+  const { id, esgotado } = await noSite();
+  assert.equal(esgotado, false); // sem controle vende normal
+  await assert.rejects(mover("venda", 1), /Diga primeiro/);
+  assert.equal(await mover("contagem", 5), 5);
+  assert.equal(await mover("venda", 2), 3);
+  assert.equal(await mover("entrada", 4), 7);
+  await assert.rejects(mover("venda", 8), /Só tem 7/);
+  for (const ruim of [0, -1, null, 10000]) await assert.rejects(mover("entrada", ruim), /Confira a quantidade/);
+  for (const ruim of [-1, 10000]) await assert.rejects(mover("contagem", ruim), /entre 0 e 9999/);
+  await assert.rejects(mover("entrada", 9999), /entre 0 e 9999/);
+  await assert.rejects(mover("sumiu", 1), /desconhecida/);
+  await assert.rejects(mover("entrada", 1, EQUIPE, 999999), /não existe mais/);
+  assert.equal(await mover("venda", 7), 0);
+  assert.equal((await noSite()).esgotado, true);
+  assert.ok(!("estoque" in await noSite()));
+  const e = await chamar(db, "painel_estoque", {}, EQUIPE);
+  assert.equal(e.produtos.find(p => p.id === id).estoque, 0);
+  assert.deepEqual(e.movimentos.map(m => [m.tipo, m.quantidade, m.saldo]), [["venda", -7, 0], ["entrada", 4, 7], ["venda", -2, 3], ["contagem", 5, 5]]);
+  assert.equal(await mover("contagem", null), null);
+  assert.equal((await noSite()).esgotado, false);
+  for (const [uid, erro] of [[null, /permission denied/], ["00000000-0000-4000-8000-000000000009", /só para a equipe/]]) {
+    await assert.rejects(mover("entrada", 1, uid), erro);
+    await assert.rejects(chamar(db, "painel_estoque", {}, uid), erro);
+  }
+});
+
 test("painel muda preço e expediente; o passado não muda", async () => {
   const dia = proximo(2, 3);
   const a = await marcar(["bigode"], as(dia, "09:00"), "14900000008");

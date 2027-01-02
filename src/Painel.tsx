@@ -2,10 +2,11 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import { ptBR } from "react-day-picker/locale/pt-BR";
 import {
   CalendarDaysIcon, CalendarOffIcon, CalendarPlusIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon,
-  ExternalLinkIcon, LogOutIcon, MessageCircleIcon, MoreHorizontalIcon, PlusIcon, SettingsIcon, Trash2Icon, UndoIcon, UserXIcon, XIcon,
+  ExternalLinkIcon, LogOutIcon, MessageCircleIcon, MoreHorizontalIcon, PackageIcon, PlusIcon, SettingsIcon, Trash2Icon, UndoIcon, UserXIcon, XIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api, supabase, type Cliente, type Dados, type Dia, type Expediente, type ProdutoPainel, type ServicoPainel, type Status } from "./api";
+import { Estoque } from "./Estoque";
 import { EscolherFoto } from "./Foto";
 import { Reserva } from "./Reserva";
 import { dateDia, diaDate, diaDe, diaMes, hoje, hora, NOMES, reais, rota, semana, somar, zap } from "./util";
@@ -112,6 +113,7 @@ export default function Painel() {
 const TELAS = {
   agenda: { nome: "Agenda", icone: CalendarDaysIcon },
   marcar: { nome: "Novo horário", icone: CalendarPlusIcon },
+  estoque: { nome: "Estoque", icone: PackageIcon },
   ajustes: { nome: "Ajustes", icone: SettingsIcon },
 };
 type Tela = keyof typeof TELAS;
@@ -164,6 +166,7 @@ function Dentro({ email, sair }: { email: string; sair: () => void }) {
           : tela === "marcar" ? <Reserva equipe dados={dados} pronto={a => {
               toast.success(`${a.nome} marcado com ${a.profissional}.`); setDia(diaDe(a.inicio)); setTela("agenda");
             }} />
+          : tela === "estoque" ? <Estoque />
           : <Ajustes dados={dados} salvo={carregar} />}
         </div>
       </SidebarInset>
@@ -372,7 +375,7 @@ const NoSite = ({ nome, ativo, mudar }: { nome: string; ativo: boolean; mudar: (
 );
 
 // Sem grupos, cadastra produto; com grupos, cadastra serviço.
-function Novo({ titulo, grupos, criar }: { titulo: string; grupos?: string[]; criar: (f: { nome: string; preco: number; grupo: string; minutos: number; foto: string | null }) => Promise<void> }) {
+function Novo({ titulo, grupos, criar }: { titulo: string; grupos?: string[]; criar: (f: { nome: string; preco: number; grupo: string; minutos: number; foto: string | null; estoque: number | null }) => Promise<void> }) {
   const [aberto, setAberto] = useState(false);
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
@@ -383,7 +386,7 @@ function Novo({ titulo, grupos, criar }: { titulo: string; grupos?: string[]; cr
     const f = new FormData(e.currentTarget), nome = String(f.get("nome")).trim();
     setErro(""); setEnviando(true);
     try {
-      await criar({ nome, preco: Math.round(Number(f.get("preco")) * 100), grupo: String(f.get("grupo")), minutos: Number(f.get("minutos")), foto });
+      await criar({ nome, preco: Math.round(Number(f.get("preco")) * 100), grupo: String(f.get("grupo")), minutos: Number(f.get("minutos")), foto, estoque: f.get("estoque") ? Number(f.get("estoque")) : null });
       setAberto(false); toast.success(`${nome} adicionado.`);
     } catch (x) { setErro(msg(x)); }
     setEnviando(false);
@@ -406,6 +409,7 @@ function Novo({ titulo, grupos, criar }: { titulo: string; grupos?: string[]; cr
             <div className="grid grid-cols-2 gap-4">
               <Field><FieldLabel htmlFor="novo-preco">Preço (R$)</FieldLabel><Input id="novo-preco" name="preco" type="number" min={0} step="0.01" required className="h-10" /></Field>
               {grupos && <Field><FieldLabel htmlFor="novo-minutos">Minutos</FieldLabel><Input id="novo-minutos" name="minutos" type="number" min={5} max={480} step={5} defaultValue={30} required className="h-10" /></Field>}
+              {!grupos && <Field><FieldLabel htmlFor="novo-estoque">Quantidade (opcional)</FieldLabel><Input id="novo-estoque" name="estoque" type="number" min={0} max={9999} step={1} className="h-10" /></Field>}
             </div>
             {!grupos && <div className="flex items-center gap-3">
               <EscolherFoto src={foto} nome="novo produto" escolher={setFoto} falhou={setErro} />
@@ -478,6 +482,7 @@ function Ajustes({ dados, salvo }: { dados: Dados; salvo: () => void }) {
         <Card>
           <CardHeader><CardTitle className="text-lg">Produtos</CardTitle><CardDescription>O cliente reserva pelo WhatsApp. Toque no quadrado para pôr ou trocar a foto.</CardDescription>
             <CardAction><Novo titulo="Novo produto" criar={async f => { const p = await api.criarProduto(f); setProdutos(l => l && [...l, p]); salvo();
+              if (f.estoque !== null) await api.moverEstoque(p.id, "contagem", f.estoque).catch(x => toast.error(`A quantidade não foi salva. ${msg(x)}`));
               if (f.foto) await trocarFoto(p, f.foto); }} /></CardAction></CardHeader>
           <CardContent>
             {!produtos ? <Skeleton className="h-72 w-full" />

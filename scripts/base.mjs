@@ -16,6 +16,21 @@ export async function preparar(db, migracoes) {
   await db.query("insert into public.equipe values ($1)", [EQUIPE]);
 }
 
+// Fotos e quantidades de exemplo. "fotos" é { nome-do-arquivo: imagem em data URI }.
+const PRODUTOS = {
+  "pomada-caramelo": ["Pomada caramelo", 12, 2], "pomada-efeito-seco": ["Pomada efeito seco", 4, 1],
+  "pomada-matte": ["Pomada matte", 8, 1], "shampoo-arsenal-da-barba": ["Shampoo Arsenal da Barba", 5, 5],
+};
+export async function exemplos(db, fotos) {
+  await db.query("select set_config('request.uid', $1, true)", [EQUIPE]);
+  for (const [arquivo, [nome, tinha, vendeu]] of Object.entries(PRODUTOS)) {
+    const { rows: [{ id }] } = await db.query("select id from public.produtos where nome = $1", [nome]);
+    await db.query("select public.painel_foto_produto($1, $2)", [id, fotos[arquivo]]);
+    await db.query("select public.painel_mover_estoque($1, 'contagem', $2)", [id, tinha]);
+    await db.query("select public.painel_mover_estoque($1, 'venda', $2)", [id, vendeu]);
+  }
+}
+
 // Devolve o id da pessoa com esse e-mail já validado, criando se for a primeira vez.
 export async function criarCliente(db, email) {
   const { rows } = await db.query(
