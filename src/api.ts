@@ -27,16 +27,22 @@ export type Nivel = 1 | 2 | 3;
 export type Acesso = { id: string; email: string; nivel: Nivel; eu: boolean };
 export type Profissional = { id: string; nome: string };
 export type Expediente = { dia: number; abre: string | null; fecha: string | null };
-export type Dados = { servicos: Servico[]; produtos: Produto[]; profissionais: Profissional[]; expediente: Expediente[] };
+export type Dados = { servicos: Servico[]; produtos: Produto[]; profissionais: Profissional[]; expediente: Expediente[]; pix?: PixConfig };
+// Pagamento antecipado, opcional. desconto em %
+export type PixConfig = { ativo: boolean; desconto: number };
+export type CobrancaPix = { valor: number; copia: string; vence: string };
+export type Devolucao = { id: string; valor: number; nome: string; telefone: string | null; inicio: string; cancelado: boolean };
 export type Status = "confirmado" | "concluido" | "faltou" | "cancelado";
 export type Agendamento = {
   codigo: string; nome: string; profissional: string; inicio: string; fim: string;
   total: number; status: Status; itens: { nome: string; preco: number }[];
+  pix?: { estado: "oferta" | "pago" | "devolver" | "devolvido"; valor: number; desconto?: number } | null;
 };
 export type Cliente = {
   id: string; profissional_id: string; nome: string; telefone: string | null;
   inicio: string; fim: string; total: number; status: Status; servicos: string;
   tanto_faz: boolean; atendido_por: string | null;
+  pago?: number | null; // valor recebido pelo Pix
   lembrete?: "enviando" | "enviado" | "falhou" | null; lembrete_erro?: string | null;
 };
 export type Esquecido = { id: string; profissional_id: string; tanto_faz: boolean; nome: string; inicio: string; total: number; servicos: string };
@@ -57,6 +63,16 @@ async function chamar<T>(funcao: string, args: Record<string, unknown> = {}): Pr
     throw new Error("Não deu para falar com a agenda. Confira a internet e tente de novo.");
   }
   return data as T;
+}
+
+// Função do servidor: só ela tem a chave do provedor de pagamento.
+async function cobrar(corpo: { codigo: string; simular?: boolean }): Promise<CobrancaPix> {
+  const { data, error } = await supabase!.functions.invoke("pix", { body: corpo });
+  if (error || data?.erro) {
+    if (error) console.error("pix", error);
+    throw new Error(data?.erro ?? "Não deu para gerar o Pix agora. Tente de novo ou pague na barbearia.");
+  }
+  return data;
 }
 
 // Código de 6 números por e-mail (Supabase Auth; o Resend entrega).
@@ -96,6 +112,12 @@ export const api = {
   ver: (codigo: string) => chamar<Agendamento | null>("ver_agendamento", { p_codigo: codigo }),
   meus: () => chamar<Agendamento[]>("meus_horarios"),
   cancelar: (codigo: string) => chamar<Agendamento>("cancelar_agendamento", { p_codigo: codigo }),
+
+  pix: (codigo: string) => cobrar({ codigo }),
+  simularPix: (codigo: string) => cobrar({ codigo, simular: true }),
+  pixDevolver: () => chamar<Devolucao[]>("painel_pix_devolver"),
+  pixDevolvido: (id: string) => chamar<void>("painel_pix_devolvido", { p_id: id }),
+  salvarPix: (p: PixConfig) => chamar<void>("painel_salvar_pix", { p_ativo: p.ativo, p_desconto: p.desconto }),
 
   ehEquipe: () => chamar<boolean>("eh_equipe"),
   nivel: () => chamar<Nivel>("meu_nivel"),

@@ -5,7 +5,7 @@ export const EQUIPE = "00000000-0000-4000-8000-000000000001";
 
 export async function preparar(db, migracoes) {
   await db.exec(`
-    create role anon; create role authenticated;
+    create role anon; create role authenticated; create role service_role;
     create schema auth; grant usage on schema auth to anon, authenticated;
     create table auth.users (id uuid primary key, email text unique, email_confirmed_at timestamptz);
     create function auth.uid() returns uuid language sql stable as
@@ -49,6 +49,7 @@ export async function exemplos(db, fotos) {
     from (select (now() at time zone 'America/Sao_Paulo')::date as h) x, generate_series(1, 75) i
     join public.expediente e on e.abre is not null where e.dia = extract(dow from h - i) order by i desc`);
   const { rows: [um, dois] } = await db.query("select id from public.profissionais order by ordem");
+  await db.query("update public.pix_config set ativo = true, desconto = 10");
   // Dois clientes do último dia aberto que ninguém disse quem atendeu, para mostrar o aviso.
   const ultimo = dias.at(-1).dia;
   for (const [hora, prof, nome, tanto, servico] of [["15:00", um.id, "Pedro Ramos", true, "corte"], ["16:00", dois.id, "André Dias", false, "cb"]])
@@ -82,6 +83,19 @@ export async function criarCliente(db, email) {
     `insert into auth.users values (gen_random_uuid(), $1, now())
      on conflict (email) do update set email_confirmed_at = now() returning id`, [email]);
   return rows[0].id;
+}
+
+// Faz o papel da função "pix" do servidor, sem provedor nenhum: a cobrança é de mentira.
+export async function pixSimulado(db, { codigo, simular }) {
+  try {
+    const { rows: [{ c }] } = await db.query("select public._pix_abrir($1) as c", [codigo]);
+    if (!c.copia) {
+      c.copia = `DEMONSTRACAO-NAO-PAGUE-${c.id}`;
+      await db.query("select public._pix_guardar($1, $2, $3)", [c.id, `simulado-${c.id}`, c.copia]);
+    }
+    if (simular) await db.query("select public._pix_pago((select provedor from public.pagamentos where id = $1))", [c.id]);
+    return { valor: c.valor, copia: c.copia, vence: c.vence };
+  } catch (e) { return { erro: e.message }; }
 }
 
 // Chama uma função como o Supabase chama: com o papel do visitante ou da pessoa logada.

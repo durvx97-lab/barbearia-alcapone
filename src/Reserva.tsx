@@ -254,6 +254,7 @@ export function Reserva({ dados, equipe, pronto }: Props) {
               <div className="flex items-baseline justify-between font-semibold">
                 <span>Total</span><span className="text-2xl tabular-nums">{reais(total)}</span>
               </div>
+              {!equipe && dados.pix?.ativo && total > 0 && <p className="text-sm text-muted-foreground">Depois de marcar, você pode pagar pelo Pix{dados.pix.desconto > 0 && <> e ganhar <strong className="text-foreground">{dados.pix.desconto}% de desconto</strong></>}. É opcional.</p>}
             </div>
             {esperando ? <Codigo email={email} pronto={marcar} trocar={() => setEsperando(false)} /> : <FieldGroup className="gap-4">
               <Field>

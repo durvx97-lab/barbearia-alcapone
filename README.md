@@ -110,3 +110,12 @@ O banco confere de minuto em minuto (`_lembrar`). Quem marca com menos de 1 hora
 4. Teste: `npx supabase db query --remote "select public._testar_lembrete()"`
 
 Para desligar, apague `whatsapp_para`. O painel mostra em cada horário se o lembrete saiu.
+
+## Pix antecipado
+
+Opcional para o cliente: o horário fica marcado sem pagar. Em Ajustes > Pix, o dono liga a oferta e
+escolhe o desconto (0 a 50%). Cancelou, o valor aparece na Agenda para o gerente ou o dono devolver.
+
+Nos testes e na demonstração o pagamento é simulado (`pixSimulado`). Para receber de verdade ainda falta a
+Edge Function `pix`, que cria a cobrança no provedor e recebe o aviso de pagamento, chamando
+`_pix_abrir`, `_pix_guardar` e `_pix_pago`. Não ligue a oferta no site real antes disso.

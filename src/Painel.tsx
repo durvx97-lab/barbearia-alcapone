@@ -10,6 +10,7 @@ import { Balanco } from "./Balanco";
 import { Equipe, NIVEIS } from "./Equipe";
 import { Estoque } from "./Estoque";
 import { EscolherFoto } from "./Foto";
+import { Devolucoes } from "./Pix";
 import { Esquecidos, PerguntaQuem } from "./QuemAtendeu";
 import { Reserva } from "./Reserva";
 import { dateDia, diaDate, diaDe, diaMes, hoje, hora, NOMES, reais, rota, semana, somar, zap } from "./util";
@@ -232,7 +233,7 @@ function Agenda({ aviso, versaoAviso, mudou, nivel, dados, dia, setDia }: { avis
   const proximo = lista?.agendamentos.find(a => a.status === "confirmado" && new Date(a.inicio) > new Date());
   const numeros: [string, string][] = [
     ["Clientes", String(valem.length)],
-    ["Valor do dia", reais(valem.reduce((t, a) => t + a.total, 0))],
+    ["Valor do dia", reais(valem.reduce((t, a) => t + (a.pago ?? a.total), 0))],
     ["Próximo", proximo ? `${hora(proximo.inicio)}, ${proximo.nome}` : "Ninguém"],
   ];
 
@@ -252,6 +253,7 @@ function Agenda({ aviso, versaoAviso, mudou, nivel, dados, dia, setDia }: { avis
         <Folga dados={dados} dia={dia} salvo={atualizar} />
       </div>
       {aviso}
+      {nivel >= 2 && dados.pix && <Devolucoes versao={versao} />}
       {erro && <FieldError>{erro}</FieldError>}
       {!lista ? !erro && <Skeleton className="h-80 w-full" /> : <>
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
@@ -306,7 +308,8 @@ function Atendimento({ a, dados, desfaz, concluir, mudar }: {
       <div className="grid min-w-0 flex-1 gap-1">
         <p className={`font-medium wrap-anywhere ${a.status === "cancelado" ? "line-through" : ""}`}>{a.nome}</p>
         <p className="text-sm text-muted-foreground">{a.servicos}</p>
-        <div className="flex flex-wrap items-center gap-2 text-sm"><span className="tabular-nums">{reais(a.total)}</span>
+        <div className="flex flex-wrap items-center gap-2 text-sm"><span className="tabular-nums">{reais(a.pago ?? a.total)}</span>
+          {a.pago != null && <Badge className="bg-green-700 text-white">Pago no Pix</Badge>}
           {!marcado && <Badge variant={a.status === "faltou" ? "destructive" : "secondary"}>{ROTULO[a.status]}</Badge>}
           {marcado && a.tanto_faz && <Badge variant="outline">Cliente não escolheu</Badge>}
           {a.lembrete === "enviado" && <Badge variant="outline">Lembrete enviado</Badge>}
@@ -332,7 +335,7 @@ function Atendimento({ a, dados, desfaz, concluir, mudar }: {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Cancelar o horário de {a.nome}?</AlertDialogTitle>
-            <AlertDialogDescription>O cliente não recebe aviso automático. Avise pelo WhatsApp.</AlertDialogDescription>
+            <AlertDialogDescription>O cliente não recebe aviso automático. Avise pelo WhatsApp.{a.pago != null && ` Ele já pagou ${reais(a.pago)} pelo Pix, que precisa ser devolvido.`}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Manter</AlertDialogCancel>
@@ -473,6 +476,7 @@ function Ajustes({ dados, salvo }: { dados: Dados; salvo: () => void }) {
   const [servicos, setServicos] = useState<ServicoPainel[] | null>(null);
   const [produtos, setProdutos] = useState<ProdutoPainel[] | null>(null);
   const [expediente, setExpediente] = useState<Expediente[]>(dados.expediente);
+  const [pix, setPix] = useState(dados.pix);
   const [salvando, setSalvando] = useState(false);
   useEffect(() => {
     api.servicos().then(setServicos, e => toast.error(msg(e)));
@@ -498,7 +502,7 @@ function Ajustes({ dados, salvo }: { dados: Dados; salvo: () => void }) {
 
   return (
     <Tabs defaultValue="servicos" className="gap-6">
-      <TabsList className="h-auto! max-sm:w-full">{[["servicos", "Serviços"], ["produtos", "Produtos"], ["horario", "Funcionamento"]].map(([v, t]) => <TabsTrigger key={v} value={v} className="min-h-10 px-3 sm:px-4">{t}</TabsTrigger>)}</TabsList>
+      <TabsList className="h-auto! max-sm:w-full">{[["servicos", "Serviços"], ["produtos", "Produtos"], ["horario", "Funcionamento"], ...(dados.pix ? [["pix", "Pix"]] : [])].map(([v, t]) => <TabsTrigger key={v} value={v} className="min-h-10 px-3 sm:px-4">{t}</TabsTrigger>)}</TabsList>
       <TabsContent value="servicos">
         <Card>
           <CardHeader><CardTitle className="text-lg">Serviços e preços</CardTitle><CardDescription>Quem já marcou continua com o preço antigo.</CardDescription>
@@ -571,6 +575,20 @@ function Ajustes({ dados, salvo }: { dados: Dados; salvo: () => void }) {
           </CardContent>
         </Card>
       </TabsContent>
+      {pix && <TabsContent value="pix">
+        <Card>
+          <CardHeader><CardTitle className="text-lg">Pix antecipado</CardTitle><CardDescription>Depois de marcar, o cliente pode pagar antes, se quiser. Quem não paga continua com o horário.</CardDescription></CardHeader>
+          <CardContent>
+            <form className="grid gap-5" onSubmit={e => salvar(e, () => api.salvarPix(pix))}>
+              <label className="flex min-h-10 items-center gap-3 font-medium"><Switch checked={pix.ativo} onCheckedChange={ativo => setPix({ ...pix, ativo })} />Oferecer no site</label>
+              <Field className="max-w-60"><FieldLabel htmlFor="pix-desconto">Desconto para quem paga antes (%)</FieldLabel>
+                <Input id="pix-desconto" type="number" inputMode="numeric" min={0} max={50} step={1} required className="h-10" defaultValue={pix.desconto} onChange={e => setPix({ ...pix, desconto: Number(e.target.value) })} />
+                <FieldDescription>{pix.desconto > 0 ? `Um serviço de R$ 40 sai por ${reais(4000 - Math.round(40 * pix.desconto))}.` : "Com 0, o cliente paga o preço normal."}</FieldDescription></Field>
+              <div>{botao}</div>
+            </form>
+          </CardContent>
+        </Card>
+      </TabsContent>}
     </Tabs>
   );
 }

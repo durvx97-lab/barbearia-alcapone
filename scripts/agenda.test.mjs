@@ -1,6 +1,7 @@
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import { chamar, criarBanco, criarCliente, EQUIPE } from "./banco.mjs";
+import { pixSimulado } from "./base.mjs";
 
 let db, eduardo, felipinho;
 
@@ -343,7 +344,8 @@ test("cada nível só faz o que pode", async () => {
     ["painel_criar_produto", { p_nome: "x", p_preco: 1 }, 3], ["painel_salvar_produto", { p_id: 999999, p_preco: 1, p_ativo: true }, 3],
     ["painel_remover_produto", { p_id: 999999 }, 3], ["painel_foto_produto", { p_id: 999999, p_imagem: null }, 3],
     ["painel_salvar_expediente", { p_dia: 0, p_abre: null, p_fecha: null }, 3],
-    ["painel_equipe", {}, 3], ["painel_salvar_acesso", { p_email: "nada@teste.local", p_nivel: 1 }, 3],
+    ["painel_equipe", {}, 3], ["painel_salvar_pix", { p_ativo: false, p_desconto: 0 }, 3],
+    ["painel_pix_devolver", {}, 2], ["painel_pix_devolvido", { p_id: "00000000-0000-4000-8000-000000000099" }, 2], ["painel_salvar_acesso", { p_email: "nada@teste.local", p_nivel: 1 }, 3],
     ["painel_remover_acesso", { p_id: "00000000-0000-4000-8000-000000000099" }, 3],
   ];
   for (const [f, args, minimo] of regras) for (const [uid, nivel] of [[func, 1], [gerente, 2], [EQUIPE, 3]]) {
@@ -492,6 +494,80 @@ test("lembrete no WhatsApp sai uma vez, 1 hora antes, só para quem marcou pelo 
   assert.equal(noDia.find(a => a.id === certo.id).lembrete, "enviado");
   for (const uid of [null, EQUIPE]) for (const f of ["_lembrar", "_testar_lembrete"]) await assert.rejects(chamar(db, f, {}, uid), /permission denied/);
   await db.query("update public.agendamentos set status = 'cancelado' where telefone like '149000000%' or telefone like '1497777001%'");
+});
+
+test("Pix antecipado é opcional, dá desconto e volta se cancelar", async () => {
+  const eq = (f, args = {}) => chamar(db, f, args, EQUIPE);
+  const dia = proximo(5, 6), ver = c => chamar(db, "ver_agendamento", { p_codigo: c });
+  const marca = (hora, n, servicos = ["corte"]) => marcar(servicos, as(dia, hora), `(14) 96666-000${n}`, eduardo);
+  const pagar = codigo => pixSimulado(db, { codigo, simular: true });
+  const noDia = async c => (await eq("painel_dia", { p_dia: dia })).agendamentos.find(x => x.inicio.getTime?.() === c.inicio || new Date(x.inicio).getTime() === new Date(c.inicio).getTime());
+
+  const a = await marca("10:00", 1, ["corte", "sobrancelha"]);
+  assert.equal(a.pix, null);                                       // começa desligado
+  assert.match((await pagar(a.codigo)).erro, /desligado/);
+  for (const d of [-1, 51, null]) await assert.rejects(eq("painel_salvar_pix", { p_ativo: true, p_desconto: d }), /0 a 50%/);
+  await eq("painel_salvar_pix", { p_ativo: true, p_desconto: 15 });
+  assert.deepEqual((await chamar(db, "site_dados")).pix, { ativo: true, desconto: 15 });
+
+  const desconto = Math.round(a.total * 0.15), valor = a.total - desconto;
+  assert.deepEqual((await ver(a.codigo)).pix, { estado: "oferta", valor, desconto: 15 });
+  assert.equal((await ver(a.codigo)).status, "confirmado");        // não pagar não muda nada
+  const um = await pixSimulado(db, { codigo: a.codigo }), dois = await pixSimulado(db, { codigo: a.codigo });
+  assert.deepEqual([um.valor, dois.copia], [valor, um.copia]);     // a mesma cobrança
+  assert.equal((await ver(a.codigo)).pix.estado, "oferta");
+  await pagar(a.codigo);
+  assert.deepEqual((await ver(a.codigo)).pix, { estado: "pago", valor });
+  assert.match((await pagar(a.codigo)).erro, /já está pago/);
+  await db.query("select public._pix_pago(provedor) from public.pagamentos where copia = $1", [um.copia]); // aviso repetido
+  assert.equal((await noDia(a)).pago, valor);
+
+  // o desconto repartido fecha com o que entrou, nas vendas e no balanço
+  await eq("painel_concluir", { p_id: (await noDia(a)).id, p_profissional: eduardo });
+  const vendas = async () => (await eq("painel_vendas", { p_dia: dia })).registros;
+  assert.equal((await vendas()).reduce((s, r) => s + r.total, 0), valor);
+  assert.equal((await vendas()).reduce((s, r) => s + r.desconto, 0), desconto);
+  assert.equal((await eq("painel_balanco", { p_de: dia, p_ate: dia })).linhas.reduce((s, l) => s + l.total, 0), valor);
+
+  // cancelou: entra na lista de devolver; desfez: volta a valer
+  const b = await marca("14:00", 2);
+  const outra = await pixSimulado(db, { codigo: b.codigo });
+  await pagar(b.codigo);
+  const c = await chamar(db, "cancelar_agendamento", { p_codigo: b.codigo });
+  assert.equal(c.pix.estado, "devolver");
+  const devolver = () => eq("painel_pix_devolver");
+  assert.deepEqual((await devolver()).map(d => [d.valor, d.cancelado]), [[outra.valor, true]]);
+  const idB = (await noDia(b)).id;
+  await eq("painel_status", { p_id: idB, p_status: "confirmado" });
+  assert.deepEqual([(await devolver()).length, (await ver(b.codigo)).pix.estado], [0, "pago"]);
+  await eq("painel_status", { p_id: idB, p_status: "cancelado" });
+  const [d] = await devolver();
+  await eq("painel_pix_devolvido", { p_id: d.id });
+  await assert.rejects(eq("painel_pix_devolvido", { p_id: d.id }), /já foi resolvida/);
+  assert.equal((await ver(b.codigo)).pix.estado, "devolvido");
+  const { rows: [{ soma }] } = await db.query("select sum(desconto)::int as soma from public.agendamento_itens where agendamento_id = $1", [idB]);
+  assert.equal(soma, 0);
+
+  // pagou depois de cancelar, e pagou duas cobranças
+  const e = await marca("16:00", 3), tarde = await pixSimulado(db, { codigo: e.codigo });
+  await chamar(db, "cancelar_agendamento", { p_codigo: e.codigo });
+  assert.match((await pagar(e.codigo)).erro, /não pode mais ser pago/);
+  const pago = copia => db.query("select public._pix_pago(provedor) from public.pagamentos where copia = $1", [copia]);
+  await pago(tarde.copia);
+  assert.equal((await devolver()).length, 1);
+  const f = await marca("17:30", 4), x = await pixSimulado(db, { codigo: f.codigo });
+  await db.query("update public.pagamentos set vence = now() where copia = $1", [x.copia]);
+  const y = await pixSimulado(db, { codigo: f.codigo });
+  assert.notEqual(x.copia, y.copia);                                // vencida: gera outra
+  await pago(x.copia); await pago(y.copia);
+  assert.deepEqual((await devolver()).map(d => d.cancelado), [true, false]);
+  await assert.rejects(pago2(), /desconhecida/);
+  async function pago2() { await db.query("select public._pix_pago('nada')"); }
+
+  for (const uid of [null, EQUIPE]) for (const [fn, args] of [["_pix_abrir", { p_codigo: a.codigo }], ["_pix_pago", { p_provedor: "x" }], ["_pix_guardar", { p_id: d.id, p_provedor: "x", p_copia: "x" }]])
+    await assert.rejects(chamar(db, fn, args, uid), /permission denied/);
+  await db.query("update public.agendamentos set status = 'cancelado' where telefone like '1496666000%'");
+  await eq("painel_salvar_pix", { p_ativo: false, p_desconto: 0 });
 });
 
 test("painel muda preço e expediente; o passado não muda", async () => {

@@ -19,6 +19,9 @@ export const criarDemo = () => ({
     try { return { data: await (await banco()).rpc(funcao, args, ler()?.id ?? null), error: null }; }
     catch (e) { const x = e as { code?: string; message: string }; return { data: null, error: { code: x.code, message: x.message } }; }
   },
+  functions: {
+    async invoke(_: string, { body }: { body: { codigo: string; simular?: boolean } }) { return { data: await (await banco()).pix(body), error: null }; },
+  },
   auth: {
     async getSession() { const user = ler(); return { data: { session: user && { user } }, error: null }; },
     async signInWithOtp() { return { data: {}, error: null }; },

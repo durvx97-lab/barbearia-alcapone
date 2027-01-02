@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowLeftIcon, CalendarXIcon, ClockIcon, MapPinIcon, MessageCircleIcon, ScissorsIcon } from "lucide-react";
 import { api, type Agendamento } from "./api";
+import { Pix } from "./Pix";
 import { diaDe, diaMes, hora, NOMES, reais, rota, semana, zap } from "./util";
 import { Logo } from "@/components/logo";
 import {
@@ -43,7 +44,7 @@ export function MeuHorario({ codigo }: { codigo: string }) {
   const vale = a?.status === "confirmado" && new Date(a.inicio) > new Date();
 
   return (
-    <main className="mx-auto grid min-h-svh w-full max-w-md content-center gap-6 px-4 py-10">
+    <main className="mx-auto grid min-h-svh w-full max-w-md grid-cols-1 content-center gap-6 px-4 py-10">
       <a href={rota("")} className="mx-auto"><Logo className="size-28" /></a>
       {a === undefined ? erro ? <FieldError className="text-center">{erro}</FieldError> : <Skeleton className="h-80 w-full" />
       : a === null ? (
@@ -60,7 +61,7 @@ export function MeuHorario({ codigo }: { codigo: string }) {
             <CardTitle className="text-2xl"><h1>{TITULO[a.status]}</h1></CardTitle>
             {vale && <CardDescription>Para ver ou cancelar depois, entre em Meus horários com o seu e-mail.</CardDescription>}
           </CardHeader>
-          <CardContent className="grid gap-5 text-base">
+          <CardContent className="grid grid-cols-1 gap-5 text-base">
             <ul className="grid gap-3 [&_svg]:mt-1 [&_svg]:size-4 [&_svg]:shrink-0 *:flex *:gap-3">
               <li className={`font-semibold ${a.status === "cancelado" ? "line-through" : ""}`}><ClockIcon />{quando}</li>
               <li><ScissorsIcon />Com {a.profissional}</li>
@@ -71,6 +72,7 @@ export function MeuHorario({ codigo }: { codigo: string }) {
               {a.itens.map(i => <div key={i.nome} className="flex justify-between gap-3"><span>{i.nome}</span><span>{reais(i.preco)}</span></div>)}
               <div className="flex justify-between gap-3 text-lg font-semibold"><span>Total</span><span>{reais(a.total)}</span></div>
             </div>
+            <Pix a={a} mudou={setA} />
             {erro && <FieldError>{erro}</FieldError>}
           </CardContent>
           {vale && <CardFooter className="grid gap-2">
@@ -80,7 +82,7 @@ export function MeuHorario({ codigo }: { codigo: string }) {
               <AlertDialogContent>
                 <AlertDialogHeader>
                   <AlertDialogTitle>Cancelar este horário?</AlertDialogTitle>
-                  <AlertDialogDescription>{quando}. O horário fica livre para outro cliente.</AlertDialogDescription>
+                  <AlertDialogDescription>{quando}. O horário fica livre para outro cliente.{a.pix?.estado === "pago" && ` A barbearia devolve os ${reais(a.pix.valor)} que você pagou.`}</AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel className="h-11">Manter horário</AlertDialogCancel>

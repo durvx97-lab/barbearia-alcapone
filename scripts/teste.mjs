@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { createServer as http } from "node:http";
 import { createServer, loadEnv } from "vite";
 import { chamar, criarBanco, criarCliente } from "./banco.mjs";
-import { CONTAS, exemplos } from "./base.mjs";
+import { CONTAS, exemplos, pixSimulado } from "./base.mjs";
 
 const env = loadEnv("teste", process.cwd(), "");
 const db = await criarBanco();
@@ -57,6 +57,7 @@ http(async (req, res) => {
     if (pathname.startsWith("/rest/v1/rpc/")) {
       return responder(200, (await chamar(db, pathname.split("/").pop(), corpo, pessoa?.id)) ?? null);
     }
+    if (pathname === "/functions/v1/pix") return responder(200, await pixSimulado(db, corpo));
     responder(404, { message: "não existe" });
   } catch (e) {
     responder(400, { code: e.code, message: e.message });
