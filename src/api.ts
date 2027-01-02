@@ -7,7 +7,7 @@ import { criarDemo } from "./demo/supabase";
 export type Servico = { id: string; grupo: string; nome: string; preco: number; minutos: number; partes: string[] | null };
 export type ServicoPainel = Servico & { ativo: boolean };
 export type Produto = { id: number; nome: string; preco: number };
-export type ProdutoPainel = Produto & { ativo: boolean };
+export type ProdutoPainel = Produto & { ativo: boolean; imagem?: string | null };
 export type Profissional = { id: string; nome: string };
 export type Expediente = { dia: number; abre: string | null; fecha: string | null };
 export type Dados = { servicos: Servico[]; produtos: Produto[]; profissionais: Profissional[]; expediente: Expediente[] };
@@ -65,6 +65,7 @@ export const conta = {
 
 export const api = {
   dados: () => chamar<Dados>("site_dados"),
+  fotos: () => chamar<Record<string, string>>("produtos_fotos"),
   livres: (dia: string, servicos: string[], profissional: string | null) =>
     chamar<{ inicio: string }[]>("horarios_livres", { p_dia: dia, p_servicos: servicos, p_profissional: profissional })
       .then(l => l.map(x => x.inicio)),
@@ -91,6 +92,7 @@ export const api = {
   produtos: () => chamar<ProdutoPainel[]>("painel_produtos"),
   criarProduto: (p: { nome: string; preco: number }) => chamar<ProdutoPainel>("painel_criar_produto", { p_nome: p.nome, p_preco: p.preco }),
   salvarProduto: (p: ProdutoPainel) => chamar<void>("painel_salvar_produto", { p_id: p.id, p_preco: p.preco, p_ativo: p.ativo }),
+  fotoProduto: (id: number, imagem: string | null) => chamar<void>("painel_foto_produto", { p_id: id, p_imagem: imagem }),
   removerProduto: (id: number) => chamar<void>("painel_remover_produto", { p_id: id }),
   salvarExpediente: (e: Expediente) =>
     chamar<void>("painel_salvar_expediente", { p_dia: e.dia, p_abre: e.abre, p_fecha: e.fecha }),

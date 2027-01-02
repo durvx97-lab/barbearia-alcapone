@@ -75,11 +75,11 @@ com clientes inventados e sem ligação com o Supabase. Ela é publicada no GitH
 
 As tabelas são fechadas. O app deve chamar as mesmas funções que o site, com a mesma URL e chave pública:
 
-- Sem login: `site_dados`, `horarios_livres`, `ver_agendamento`, `cancelar_agendamento`
+- Sem login: `site_dados`, `produtos_fotos`, `horarios_livres`, `ver_agendamento`, `cancelar_agendamento`
 - Cliente com e-mail validado (`signInWithOtp` e `verifyOtp`): `agendar`, `meus_horarios`
 - Equipe (após login): `eh_equipe`, `painel_dia`, `painel_status`, `painel_bloquear`,
   `painel_desbloquear`, `painel_servicos`, `painel_salvar_servico`, `painel_criar_servico`,
   `painel_remover_servico`, `painel_produtos`, `painel_criar_produto`, `painel_salvar_produto`,
-  `painel_remover_produto`, `painel_salvar_expediente`
+  `painel_remover_produto`, `painel_foto_produto`, `painel_salvar_expediente`
 
 Os parâmetros estão em `src/api.ts`. Preços em centavos.

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { CalendarCheckIcon, CarIcon, CreditCardIcon, MapPinIcon, MenuIcon, MessageCircleIcon, NavigationIcon, PhoneIcon, WifiIcon } from "lucide-react";
 import { api, type Dados } from "./api";
+import { Foto } from "./Foto";
 import { Reserva } from "./Reserva";
 import { hoje, NOMES, reais, rota, semana, situacao, zap } from "./util";
 import { Logo } from "@/components/logo";
@@ -27,11 +28,13 @@ function Secao({ id, titulo, texto, children }: { id: string; titulo: string; te
 
 export function Site() {
   const [dados, setDados] = useState<Dados | null>(null);
+  const [fotos, setFotos] = useState<Record<string, string>>({});
   const [erro, setErro] = useState("");
   const [, girar] = useState(0);
 
   useEffect(() => {
     api.dados().then(setDados, e => setErro(e.message));
+    api.fotos().then(setFotos, () => {}); // sem foto o site continua inteiro
     const t = setInterval(() => girar(n => n + 1), 60000); // mantém "aberto agora" certo
     return () => clearInterval(t);
   }, []);
@@ -39,6 +42,7 @@ export function Site() {
   const espera = erro
     ? <Alert variant="destructive"><AlertTitle>A agenda não abriu</AlertTitle><AlertDescription>{erro}</AlertDescription></Alert>
     : <Skeleton className="h-72 w-full" />;
+  const temFotos = Object.keys(fotos).length > 0;
   const status = dados ? situacao(dados.expediente) : "";
 
   return (
@@ -90,7 +94,7 @@ export function Site() {
 
         <Secao id="produtos" titulo="Pacote e produtos" texto="Reserve pelo WhatsApp e retire na barbearia.">
           <div className="grid gap-4 lg:grid-cols-[1.2fr_2fr]">
-            <Card className="border-0 bg-primary text-primary-foreground ring-0">
+            <Card className={`border-0 bg-primary text-primary-foreground ring-0 ${temFotos ? "lg:self-start" : ""}`}>
               <CardHeader>
                 <CardTitle className="text-xl">Cabelo toda semana</CardTitle>
                 <CardDescription className="text-base text-primary-foreground">Quatro cortes, um por semana.</CardDescription>
@@ -103,7 +107,8 @@ export function Site() {
               </CardFooter>
             </Card>
             {dados ? <div className="grid gap-4 sm:grid-cols-2">{dados.produtos.map(p => (
-              <Card key={p.id} size="sm">
+              <Card key={p.id} size="sm" className={temFotos ? "pt-0" : undefined}>
+                {temFotos && <Foto src={fotos[p.id]} nome={p.nome} className="aspect-4/3 w-full rounded-t-xl" />}
                 <CardHeader><CardTitle>{p.nome}</CardTitle></CardHeader>
                 <CardContent className="mt-auto flex items-center justify-between">
                   <span className="text-2xl font-semibold tabular-nums">{reais(p.preco)}</span>

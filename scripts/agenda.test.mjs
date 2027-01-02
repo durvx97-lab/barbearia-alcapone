@@ -162,6 +162,21 @@ test("painel adiciona e remove serviços e produtos", async () => {
   }
 });
 
+test("foto do produto é opcional e conferida", async () => {
+  const foto = "data:image/webp;base64,UklGRg==", por = (id, imagem, uid = EQUIPE) => chamar(db, "painel_foto_produto", { p_id: id, p_imagem: imagem }, uid);
+  const { id } = (await chamar(db, "site_dados")).produtos[0];
+  assert.deepEqual(await chamar(db, "produtos_fotos"), {});
+  await por(id, foto);
+  assert.deepEqual(await chamar(db, "produtos_fotos"), { [id]: foto });
+  assert.equal((await chamar(db, "painel_produtos", {}, EQUIPE)).find(p => p.id === id).imagem, foto);
+  for (const ruim of ["https://exemplo.test/a.png", "data:image/svg+xml;base64,PHN2Zz4=", "data:image/webp;base64,\"><script>", "data:image/webp;base64," + "A".repeat(300000)])
+    await assert.rejects(por(id, ruim), /não serve/);
+  await assert.rejects(por(id, foto, null), /permission denied/);
+  await assert.rejects(por(id, foto, "00000000-0000-4000-8000-000000000009"), /só para a equipe/);
+  await por(id, null);
+  assert.deepEqual(await chamar(db, "produtos_fotos"), {});
+});
+
 test("painel muda preço e expediente; o passado não muda", async () => {
   const dia = proximo(2, 3);
   const a = await marcar(["bigode"], as(dia, "09:00"), "14900000008");

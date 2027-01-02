@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { api, supabase, type Cliente, type Dados, type Dia, type Expediente, type ProdutoPainel, type ServicoPainel, type Status } from "./api";
+import { EscolherFoto } from "./Foto";
 import { Reserva } from "./Reserva";
 import { dateDia, diaDate, diaDe, diaMes, hoje, hora, NOMES, reais, rota, semana, somar, zap } from "./util";
 import { Logo } from "@/components/logo";
@@ -343,12 +344,12 @@ function Folga({ dados, dia, salvo }: { dados: Dados; dia: string; salvo: () => 
 }
 
 // Uma linha de serviço ou produto: nome, campos e o botão de remover.
-function Item({ nome, aviso, remover, colunas, children }: { nome: string; aviso: string; remover: () => Promise<void>; colunas: string; children: ReactNode }) {
+function Item({ nome, foto, aviso, remover, colunas, children }: { nome: string; foto?: ReactNode; aviso: string; remover: () => Promise<void>; colunas: string; children: ReactNode }) {
   const [certeza, setCerteza] = useState(false);
   return (
     <div className={`grid items-end gap-3 py-3 ${colunas}`}>
-      <p className="min-w-0 self-center font-medium wrap-anywhere">{nome}</p>
-      <Button type="button" variant="ghost" className="size-10 justify-self-end text-muted-foreground sm:order-last" aria-label={`Remover ${nome}`} title="Remover" onClick={() => setCerteza(true)}><Trash2Icon /></Button>
+      <div className="flex min-w-0 items-center gap-3 self-center">{foto}<p className="min-w-0 font-medium wrap-anywhere">{nome}</p></div>
+      <Button type="button" variant="ghost" className="size-10 justify-self-end text-muted-foreground max-sm:self-center sm:order-last" aria-label={`Remover ${nome}`} title="Remover" onClick={() => setCerteza(true)}><Trash2Icon /></Button>
       {children}
       <AlertDialog open={certeza} onOpenChange={setCerteza}>
         <AlertDialogContent>
@@ -371,24 +372,25 @@ const NoSite = ({ nome, ativo, mudar }: { nome: string; ativo: boolean; mudar: (
 );
 
 // Sem grupos, cadastra produto; com grupos, cadastra serviço.
-function Novo({ titulo, grupos, criar }: { titulo: string; grupos?: string[]; criar: (f: { nome: string; preco: number; grupo: string; minutos: number }) => Promise<void> }) {
+function Novo({ titulo, grupos, criar }: { titulo: string; grupos?: string[]; criar: (f: { nome: string; preco: number; grupo: string; minutos: number; foto: string | null }) => Promise<void> }) {
   const [aberto, setAberto] = useState(false);
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
+  const [foto, setFoto] = useState<string | null>(null);
 
   async function salvar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget), nome = String(f.get("nome")).trim();
     setErro(""); setEnviando(true);
     try {
-      await criar({ nome, preco: Math.round(Number(f.get("preco")) * 100), grupo: String(f.get("grupo")), minutos: Number(f.get("minutos")) });
+      await criar({ nome, preco: Math.round(Number(f.get("preco")) * 100), grupo: String(f.get("grupo")), minutos: Number(f.get("minutos")), foto });
       setAberto(false); toast.success(`${nome} adicionado.`);
     } catch (x) { setErro(msg(x)); }
     setEnviando(false);
   }
 
   return (
-    <Dialog open={aberto} onOpenChange={a => { setAberto(a); setErro(""); }}>
+    <Dialog open={aberto} onOpenChange={a => { setAberto(a); setErro(""); setFoto(null); }}>
       <DialogTrigger asChild><Button variant="outline" className="h-10"><PlusIcon />Adicionar</Button></DialogTrigger>
       <DialogContent>
         <DialogHeader>
@@ -405,6 +407,11 @@ function Novo({ titulo, grupos, criar }: { titulo: string; grupos?: string[]; cr
               <Field><FieldLabel htmlFor="novo-preco">Preço (R$)</FieldLabel><Input id="novo-preco" name="preco" type="number" min={0} step="0.01" required className="h-10" /></Field>
               {grupos && <Field><FieldLabel htmlFor="novo-minutos">Minutos</FieldLabel><Input id="novo-minutos" name="minutos" type="number" min={5} max={480} step={5} defaultValue={30} required className="h-10" /></Field>}
             </div>
+            {!grupos && <div className="flex items-center gap-3">
+              <EscolherFoto src={foto} nome="novo produto" escolher={setFoto} falhou={setErro} />
+              <p className="flex-1 text-sm text-muted-foreground">{foto ? "Toque na foto para trocar." : "Foto (opcional)"}</p>
+              {foto && <Button type="button" variant="ghost" className="h-10" onClick={() => setFoto(null)}>Tirar foto</Button>}
+            </div>}
             {erro && <FieldError>{erro}</FieldError>}
             <DialogFooter><Button className="h-10" disabled={enviando}>{enviando && <Spinner />}Adicionar</Button></DialogFooter>
           </FieldGroup>
@@ -433,6 +440,10 @@ function Ajustes({ dados, salvo }: { dados: Dados; salvo: () => void }) {
   }
   const servico = (id: string, m: Partial<ServicoPainel>) => setServicos(l => l && l.map(s => s.id === id ? { ...s, ...m } : s));
   const produto = (id: number, m: Partial<ProdutoPainel>) => setProdutos(l => l && l.map(p => p.id === id ? { ...p, ...m } : p));
+  async function trocarFoto(p: ProdutoPainel, imagem: string | null) {
+    try { await api.fotoProduto(p.id, imagem); produto(p.id, { imagem }); toast.success(imagem ? "Foto salva." : "Foto removida."); }
+    catch (x) { toast.error(msg(x)); }
+  }
   const grupos = [...new Set(["Cabelo e barba", "Rosto e cuidados", ...(servicos ?? []).filter(s => !s.partes).map(s => s.grupo)])];
   const horario = (dia: number, m: Partial<Expediente>) => setExpediente(l => l.map(x => x.dia === dia ? { ...x, ...m } : x));
   const botao = <Button size="lg" className="mt-6 max-sm:w-full" disabled={salvando}>{salvando && <Spinner />}Salvar</Button>;
@@ -448,7 +459,7 @@ function Ajustes({ dados, salvo }: { dados: Dados; salvo: () => void }) {
             {!servicos ? <Skeleton className="h-72 w-full" /> : <form onSubmit={e => salvar(e, async () => { for (const s of servicos) await api.salvarServico(s); })}>
               <div className="grid divide-y">
                 {servicos.map(s => (
-                  <Item key={s.id} nome={s.nome} colunas="grid-cols-[1fr_1fr_auto] max-sm:[&>p]:col-span-2 sm:grid-cols-[minmax(0,1fr)_120px_120px_auto_auto]"
+                  <Item key={s.id} nome={s.nome} colunas="grid-cols-[1fr_1fr_auto] max-sm:[&>div:first-child]:col-span-2 sm:grid-cols-[minmax(0,1fr)_120px_120px_auto_auto]"
                     aviso="O serviço sai do site. Quem já marcou continua marcado. Para tirar só por um tempo, deixe oculto."
                     remover={async () => { await api.removerServico(s.id); setServicos(l => l && l.filter(x => x.id !== s.id)); salvo(); }}>
                     <Field className="gap-1"><FieldLabel htmlFor={`p-${s.id}`} className="text-muted-foreground">Preço (R$)</FieldLabel>
@@ -465,15 +476,19 @@ function Ajustes({ dados, salvo }: { dados: Dados; salvo: () => void }) {
       </TabsContent>
       <TabsContent value="produtos">
         <Card>
-          <CardHeader><CardTitle className="text-lg">Produtos</CardTitle><CardDescription>O cliente reserva pelo WhatsApp.</CardDescription>
-            <CardAction><Novo titulo="Novo produto" criar={async f => { const p = await api.criarProduto(f); setProdutos(l => l && [...l, p]); salvo(); }} /></CardAction></CardHeader>
+          <CardHeader><CardTitle className="text-lg">Produtos</CardTitle><CardDescription>O cliente reserva pelo WhatsApp. Toque no quadrado para pôr ou trocar a foto.</CardDescription>
+            <CardAction><Novo titulo="Novo produto" criar={async f => { const p = await api.criarProduto(f); setProdutos(l => l && [...l, p]); salvo();
+              if (f.foto) await trocarFoto(p, f.foto); }} /></CardAction></CardHeader>
           <CardContent>
             {!produtos ? <Skeleton className="h-72 w-full" />
             : !produtos.length ? <p className="rounded-lg border border-dashed p-6 text-center text-muted-foreground">Nenhum produto. Toque em Adicionar.</p>
             : <form onSubmit={e => salvar(e, async () => { for (const p of produtos) await api.salvarProduto(p); })}>
               <div className="grid divide-y">
                 {produtos.map(p => (
-                  <Item key={p.id} nome={p.nome} colunas="grid-cols-[1fr_auto] sm:grid-cols-[minmax(0,1fr)_120px_auto_auto]"
+                  <Item key={p.id} nome={p.nome}
+                    foto={<div className="grid justify-items-center"><EscolherFoto src={p.imagem} nome={p.nome} escolher={i => trocarFoto(p, i)} falhou={m => toast.error(m)} />
+                      {p.imagem && <Button type="button" variant="ghost" className="h-8 px-1.5 text-xs text-muted-foreground" aria-label={`Tirar a foto de ${p.nome}`} onClick={() => trocarFoto(p, null)}>Tirar</Button>}</div>}
+                    colunas="grid-cols-[1fr_auto] sm:grid-cols-[minmax(0,1fr)_120px_auto_auto]"
                     aviso="O produto sai do site. Para tirar só por um tempo, deixe oculto."
                     remover={async () => { await api.removerProduto(p.id); setProdutos(l => l && l.filter(x => x.id !== p.id)); salvo(); }}>
                     <Field className="gap-1"><FieldLabel htmlFor={`pr-${p.id}`} className="text-muted-foreground">Preço (R$)</FieldLabel>
