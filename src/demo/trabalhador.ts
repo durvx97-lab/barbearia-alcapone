@@ -21,9 +21,10 @@ async function semear(db: PGlite) {
     select to_char(d, 'YYYY-MM-DD') as dia
     from generate_series((now() at time zone 'America/Sao_Paulo')::date, (now() at time zone 'America/Sao_Paulo')::date + 3, interval '1 day') d
     join public.expediente e on e.dia = extract(dow from d) and e.abre is not null
-    where not exists (select 1 from public.agendamentos a where (a.inicio at time zone 'America/Sao_Paulo')::date = d::date)`);
+    where not exists (select 1 from public.agendamentos a where (a.inicio at time zone 'America/Sao_Paulo')::date = d::date)
+    order by d`);
   for (const [n, { dia }] of rows.entries())
-    for (const [hora, prof, nome, servicos] of EXEMPLOS.filter((_, i) => n === 0 || (i + n) % 2)) {
+    for (const [hora, prof, nome, servicos] of EXEMPLOS.filter((_, i) => n === 0 || ((i >> 1) + n) % 2)) {
       await db.query(`
         with r as (select * from public._resolver($1::text[])),
         t as (select $2::timestamptz as inicio, $2::timestamptz + make_interval(mins => (select sum(minutos)::int from r)) as fim),
@@ -42,7 +43,7 @@ async function semear(db: PGlite) {
 worker({
   async init() {
     // Banco mudou (migração nova): o nome muda junto e a demonstração recomeça.
-    const db = await PGlite.create({ dataDir: `idb://alcapone-demo-${Object.keys(migracoes).length}`, extensions: { btree_gist } });
+    const db = await PGlite.create({ dataDir: `idb://alcapone-demo-b${Object.keys(migracoes).length}`, extensions: { btree_gist } });
     const { rows } = await db.query<{ ok: boolean }>("select to_regclass('public.equipe') is not null as ok");
     if (!rows[0].ok) await db.transaction(async tx => {
       await preparar(tx, Object.keys(migracoes).sort().map(k => migracoes[k]));
