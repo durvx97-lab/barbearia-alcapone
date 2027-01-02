@@ -1,0 +1,1 @@
+import{d as e}from"./trabalhador-DWrdIAim.js";var t=/* @__PURE__ */ e(((e,t)=>{t.exports={}}));export default t();export{t};
